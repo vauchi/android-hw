@@ -50,8 +50,23 @@ class PreviewCameraPort<V : Any>(
             synchronized(monitor) {
                 captures.put(request.previewId, capture)?.also { it.active = false }
             }
-        previous?.let { unbind(it, it.binding) }
-        connect(capture)
+        try {
+            previous?.let { unbind(it, it.binding) }
+            connect(capture)
+        } catch (error: Exception) {
+            val binding =
+                synchronized(monitor) {
+                    capture.active = false
+                    if (captures[request.previewId] === capture) captures.remove(request.previewId)
+                    capture.binding
+                }
+            try {
+                unbind(capture, binding)
+            } catch (cleanup: Exception) {
+                error.addSuppressed(cleanup)
+            }
+            throw error
+        }
         return AutoCloseable {
             val binding =
                 synchronized(monitor) {
@@ -68,15 +83,31 @@ class PreviewCameraPort<V : Any>(
         surface: V,
     ): AutoCloseable {
         val preview = Preview(surface)
-        val (capture, previous) =
+        val (capture, previous, previousPreview) =
             synchronized(monitor) {
-                previews[previewId] = preview
+                val previousPreview = previews.put(previewId, preview)
                 val capture = captures[previewId]
-                capture to capture?.binding?.takeIf { it.preview != null }
+                Triple(capture, capture?.binding?.takeIf { it.preview != null }, previousPreview)
             }
-        if (capture != null) {
-            unbind(capture, previous)
-            connect(capture)
+        try {
+            if (capture != null) {
+                unbind(capture, previous)
+                connect(capture)
+            }
+        } catch (error: Exception) {
+            val binding =
+                synchronized(monitor) {
+                    if (previews[previewId] === preview) {
+                        if (previousPreview == null) previews.remove(previewId) else previews[previewId] = previousPreview
+                    }
+                    capture?.binding?.takeIf { it.preview === preview }
+                }
+            try {
+                if (capture != null) unbind(capture, binding)
+            } catch (cleanup: Exception) {
+                error.addSuppressed(cleanup)
+            }
+            throw error
         }
         return AutoCloseable {
             val bound =
