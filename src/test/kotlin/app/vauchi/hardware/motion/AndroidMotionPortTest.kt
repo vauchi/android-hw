@@ -34,7 +34,8 @@ class AndroidMotionPortTest {
     private enum class Operation { Start, Stop, Read, Close }
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
-    private val sensors = shadowOf(context.getSystemService(Context.SENSOR_SERVICE) as SensorManager)
+    private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensors = shadowOf(manager)
     private val main = shadowOf(Looper.getMainLooper())
     private val accelerometer = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
     private val events = mutableListOf<Event>()
@@ -223,11 +224,19 @@ class AndroidMotionPortTest {
                         assertEquals(if (active) 1 else 0, sensors.listeners.size)
                         assertEquals(expected, observed)
                     }
-                } finally {
                     stream.close()
                     main.idle()
+                    assertEquals(emptyList<Any>(), sensors.listeners)
+                    assertEquals(expected, observed)
+                } finally {
+                    try {
+                        stream.close()
+                        main.idle()
+                    } finally {
+                        // CC-09: shrinking must not inherit a listener leaked by a different failing case.
+                        sensors.listeners.toList().forEach(manager::unregisterListener)
+                    }
                 }
-                assertEquals(emptyList<Any>(), sensors.listeners)
             }
         }
 }

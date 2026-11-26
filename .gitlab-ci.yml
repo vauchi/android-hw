@@ -4,8 +4,7 @@
 
 # GitLab CI for vauchi-android-hw, the hardware shell (ADR-077).
 #
-# Docs and licensing gates only, from the shared templates; build and
-# test jobs arrive with the first port.
+# Build and test the native library independently of Core and the app.
 
 workflow:
   auto_cancel:
@@ -27,18 +26,51 @@ default:
 
 include:
   - project: 'vauchi/scripts'
-    ref: ci-templates-v2026.11.17
+    ref: ci-templates-v2026.11.26
     file:
       - '/ci-templates/lint-docs.yml'
       - '/ci-templates/mr-rules.yml'
       - '/ci-templates/reuse.yml'
       - '/ci-templates/github-mirror.yml'
+      - '/ci-templates/timeouts.yml'
 
 variables:
-  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.17"
+  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.26"
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
 
 stages:
   - lint
+  - test
+
+test:hardware:
+  # vci02-ok: .timeout-standard defines only timeout, with no setup to retain.
+  extends: .timeout-standard
+  stage: test
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/cimg/android:2025.01
+  tags: [docker, self-hosted]
+  cache:
+    key:
+      files:
+        - gradle.lockfile
+        - gradle/wrapper/gradle-wrapper.properties
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+  script:
+    - ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: build/test-results/**/TEST-*.xml
+    paths:
+      - build/outputs/aar/
+      - build/reports/tests/
+      - build/reports/lint-results-debug.*
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
 
 github-mirror:
   extends: .github-mirror
