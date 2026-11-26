@@ -13,6 +13,9 @@ import androidx.test.core.app.ApplicationProvider
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import app.vauchi.contract.UserPresenceBinding
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +61,23 @@ class AndroidUserPresencePortTest {
         runBlocking {
             val port = AndroidUserPresencePort(context) { throw SecurityException("private Activity details") }
             assertEquals(Event.HardwareUnavailable("user_presence"), port.execute(reveal))
+            assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
+        }
+
+    @Test
+    fun anAlreadyCancelledCallerDoesNotQueryTheActivityOrAcquireNativeKeys() =
+        runBlocking {
+            var lookups = 0
+            val port =
+                AndroidUserPresencePort(context) {
+                    lookups++
+                    null
+                }
+            val cancelled = Job().also { it.cancel() }
+            val pending = async(cancelled, start = CoroutineStart.UNDISPATCHED) { port.execute(reveal) }
+            pending.join()
+            assertTrue(pending.isCancelled)
+            assertEquals(0, lookups)
             assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
         }
 

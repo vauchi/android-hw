@@ -11,6 +11,8 @@ import androidx.fragment.app.FragmentActivity
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import app.vauchi.contract.UserPresenceBinding
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.security.KeyStore
 import java.util.concurrent.CancellationException
 import javax.crypto.Cipher
@@ -50,6 +52,7 @@ class AndroidUserPresencePort internal constructor(
 
     suspend fun execute(command: Command): Event? {
         if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret) return null
+        currentCoroutineContext().ensureActive()
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || activity() == null || !canSealUserPresence()) {
                 return Event.HardwareUnavailable("user_presence")

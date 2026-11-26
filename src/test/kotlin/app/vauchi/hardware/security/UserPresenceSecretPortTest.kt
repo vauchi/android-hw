@@ -8,6 +8,7 @@ import app.vauchi.contract.Event
 import app.vauchi.contract.UserPresenceBinding
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -180,6 +181,18 @@ class UserPresenceSecretPortTest {
             store.refuseSave = true
             assertEquals(unavailable, observed.execute(create))
             assertArrayEquals(ByteArray(32), random.generated)
+        }
+
+    @Test
+    fun anAlreadyCancelledCallerCannotReplaceAnExistingSecret() =
+        runBlocking {
+            val original = port.execute(create) as Event.UserPresenceSecretCreated
+            val cancelled = Job().also { it.cancel() }
+            val pending = async(cancelled, start = CoroutineStart.UNDISPATCHED) { port.execute(create) }
+            pending.join()
+            assertTrue(pending.isCancelled)
+            assertEquals(listOf(UserPresenceBinding.Biometry), keys.bindings)
+            assertEquals(original.secret, (port.execute(reveal) as Event.UserPresenceSecretRevealed).secret)
         }
 
     @Test

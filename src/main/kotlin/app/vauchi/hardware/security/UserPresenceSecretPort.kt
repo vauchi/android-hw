@@ -6,6 +6,8 @@ package app.vauchi.hardware.security
 import app.vauchi.contract.Command
 import app.vauchi.contract.ContractBytes
 import app.vauchi.contract.Event
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.security.SecureRandom
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,6 +23,7 @@ class UserPresenceSecretPort(
 
     suspend fun execute(command: Command): Event? {
         if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret) return null
+        currentCoroutineContext().ensureActive()
         if (!active.compareAndSet(false, true)) {
             return Event.HardwareError(error = "user_presence_busy", transport = "user_presence")
         }
