@@ -63,8 +63,8 @@ class UserPresenceSecretPort(
         val wrapped = store.load() ?: return Event.UserPresenceSecretMissing
         val cipher = keys.decryptCipher(wrapped.iv)
         if (cipher == null) {
-            store.clear()
-            keys.delete()
+            discardStaleSecret(store::clear)
+            discardStaleSecret(keys::delete)
             return Event.UserPresenceSecretMissing
         }
         val unlocked =
@@ -79,6 +79,17 @@ class UserPresenceSecretPort(
             return Event.UserPresenceSecretRevealed(ContractBytes.copyOf(secret))
         } finally {
             secret.fill(0)
+        }
+    }
+
+    // A missing key stays missing even if native cleanup fails; Core owns recovery (#778).
+    private fun discardStaleSecret(remove: () -> Unit) {
+        try {
+            remove()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The ciphertext cannot be opened once its OS key is gone (#778).
         }
     }
 

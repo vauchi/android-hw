@@ -14,6 +14,7 @@ internal class SoftwarePresenceKeys : UserPresenceKeystore {
     var invalidated = false
     var createFailure = false
     var openFailure = false
+    var deleteFailure = false
     var deletes = 0
     val bindings = mutableListOf<UserPresenceBinding>()
 
@@ -36,6 +37,7 @@ internal class SoftwarePresenceKeys : UserPresenceKeystore {
     }
 
     override fun delete() {
+        check(!deleteFailure) { "native private key path" }
         deletes++
         key = null
     }

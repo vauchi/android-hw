@@ -144,6 +144,24 @@ class UserPresenceSecretPortTest {
         }
 
     @Test
+    fun cleanupFailureCannotTurnAnInvalidatedKeyIntoAnUnavailablePresenceCheck() =
+        runBlocking {
+            for (refuseClear in listOf(true, false)) {
+                val nativeKeys = SoftwarePresenceKeys()
+                val nativeStore = MemoryPresenceStore()
+                val nativePrompt = PresencePromptDevice()
+                val nativePort = UserPresenceSecretPort(nativeKeys, nativePrompt, nativeStore)
+                nativePort.execute(create)
+                nativeKeys.invalidated = true
+                nativeKeys.deleteFailure = !refuseClear
+                nativeStore.refuseClear = refuseClear
+                assertEquals(Event.UserPresenceSecretMissing, nativePort.execute(reveal))
+                assertEquals(listOf(UserPresenceBinding.Biometry), nativeKeys.bindings)
+                assertEquals(listOf(create.prompt), nativePrompt.reasons)
+            }
+        }
+
+    @Test
     fun generatedSecretsAreWipedAfterSuccessAndFailedPersistence() =
         runBlocking {
             val random =
