@@ -20,26 +20,27 @@ import java.util.concurrent.Executor
 
 /**
  * [eventsExecutor] serializes callbacks with the host's command execution and close.
- * [onEvent] admits observations to the host-owned bounded inbox, not Core dispatch.
+ * [onEvent] admits observations to the host-owned bounded inbox on the native
+ * callback thread; it must not dispatch Core or retain an unbounded backlog.
  * Refusing admission terminates native work; the host retains recovery policy.
  */
 class AndroidHardwareExecutor(
     context: Context,
     cameraPort: CameraPort,
-    private val eventsExecutor: Executor,
+    eventsExecutor: Executor,
     readerHost: NfcReaderHost? = null,
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
     private var closed = false
-    private val camera = CameraController(cameraPort, ::enqueue)
-    private val wakeup = AndroidWakeupPort(::enqueue)
-    private val motion = AndroidMotionPort(context, ::enqueue)
+    private val camera = CameraController(cameraPort, ::deliver)
+    private val wakeup = AndroidWakeupPort(::deliver)
+    private val motion = AndroidMotionPort(context, ::deliver)
     private val ble = AndroidBleScanPort(context, ::deliver, eventsExecutor)
     private val audio = AndroidAudioPort(context, ::deliver, eventsExecutor)
     private val nfc = AndroidNfcPort(context, ::deliver, readerHost, eventsExecutor)
-    private val state = AndroidRestorableStatePort(context, ::enqueue)
-    private val location = AndroidLocationPort(context, ::enqueue)
+    private val state = AndroidRestorableStatePort(context, ::deliver)
+    private val location = AndroidLocationPort(context, ::deliver)
     private var locationLease: AutoCloseable? = null
 
     fun readRestorableState(): String? = synchronized(guard) { if (closed) null else state.read() }
@@ -51,7 +52,7 @@ class AndroidHardwareExecutor(
                 val previous = locationLease
                 locationLease = null
                 release(previous)
-                if (!closed) locationLease = location.request(command, ::enqueue)
+                if (!closed) locationLease = location.request(command, ::deliver)
                 return true
             }
             camera.execute(command) || wakeup.execute(command) || motion.execute(command) ||
@@ -66,15 +67,6 @@ class AndroidHardwareExecutor(
                 locationLease.also { locationLease = null }
             }
         listOfNotNull(location, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
-    }
-
-    private fun enqueue(event: Event) {
-        if (synchronized(guard) { closed }) return
-        try {
-            eventsExecutor.execute { deliver(event) }
-        } catch (_: Exception) {
-            close()
-        }
     }
 
     private fun deliver(event: Event) {
@@ -94,7 +86,7 @@ class AndroidHardwareExecutor(
         try {
             resource?.close()
         } catch (_: Exception) {
-            enqueue(Event.HardwareError("release_failed", "hardware"))
+            deliver(Event.HardwareError("release_failed", "hardware"))
         }
     }
 }

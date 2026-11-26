@@ -62,6 +62,27 @@ class AndroidHardwareExecutorTest {
     }
 
     @Test
+    fun nativeObservationIsAdmittedBeforeHostDispatchScheduling() {
+        assertTrue(executor.execute(capture()))
+        cameraCallback!!(Event.ImagePickCancelled)
+        assertEquals(listOf(Event.ImagePickCancelled), events)
+        executor.close()
+        drain()
+        assertEquals(listOf(Event.ImagePickCancelled), events)
+    }
+
+    @Test
+    fun admissionExceptionTerminatesNativeResourcesWithoutLeakingPayloads() {
+        assertTrue(executor.execute(capture()))
+        onAccepted = { throw IllegalStateException("private OS data") }
+        cameraCallback!!(Event.ImagePickCancelled)
+        drain()
+        assertEquals(1, cameraReleases)
+        assertFalse(executor.execute(capture()))
+        assertEquals(listOf(Event.ImagePickCancelled), events)
+    }
+
+    @Test
     fun cameraObservationsUseTheSameTypedDeliveryAndReleaseNativeCapture() =
         runBlocking {
             assertTrue(executor.execute(capture()))
