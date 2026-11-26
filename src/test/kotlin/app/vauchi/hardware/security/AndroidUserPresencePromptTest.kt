@@ -65,8 +65,9 @@ class AndroidUserPresencePromptTest {
     @Test
     fun successWithoutTheRequestedCryptoObjectNeverUnlocksASecret() =
         runBlocking {
-            val requested = Cipher.getInstance("AES/GCM/NoPadding")
-            for (returned in listOf(null, Cipher.getInstance("AES/GCM/NoPadding"))) {
+            val requested = SoftwarePresenceKeys().newEncryptCipher(UserPresenceBinding.Biometry)
+            val different = SoftwarePresenceKeys().newEncryptCipher(UserPresenceBinding.Biometry)
+            for (returned in listOf(null, different)) {
                 device.next = { _, callback -> callback.onAuthenticationSucceeded(presenceAuthenticationResult(returned)) }
                 assertEquals(UserPresenceCheck.Failed, prompt.authenticate("Core reason", requested, UserPresenceBinding.Biometry))
             }
