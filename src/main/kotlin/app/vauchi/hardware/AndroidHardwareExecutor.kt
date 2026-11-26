@@ -13,6 +13,7 @@ import app.vauchi.hardware.camera.CameraController
 import app.vauchi.hardware.camera.CameraPort
 import app.vauchi.hardware.location.AndroidLocationPort
 import app.vauchi.hardware.motion.AndroidMotionPort
+import app.vauchi.hardware.network.AndroidNetworkCostPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
 import app.vauchi.hardware.security.AndroidUserPresencePort
@@ -50,6 +51,7 @@ class AndroidHardwareExecutor(
     private val nfc = AndroidNfcPort(context, ::deliver, readerHost, eventsExecutor)
     private val state = AndroidRestorableStatePort(context, ::deliver)
     private val location = AndroidLocationPort(context, ::deliver)
+    private val networkCost = AndroidNetworkCostPort(context, ::deliver)
     private var locationLease: AutoCloseable? = null
     private var authentication: CompletableJob? = null
     private val capabilities =
@@ -63,6 +65,12 @@ class AndroidHardwareExecutor(
         if (synchronized(guard) { closed }) return false
         return deliver(Event.HardwareCapabilitiesReported(capabilities.detect()))
     }
+
+    fun startNetworkCostObservation(): Boolean =
+        synchronized(guard) {
+            if (closed) return false
+            networkCost.start() && !closed
+        }
 
     suspend fun executeAsync(command: Command): Boolean {
         val caller = currentCoroutineContext()
@@ -122,7 +130,7 @@ class AndroidHardwareExecutor(
         prompt?.cancel()
         // Native callbacks can hold adapter locks; cleanup returns to the Android owner.
         main.execute {
-            listOfNotNull(location, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+            listOfNotNull(location, networkCost, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
         }
     }
 
