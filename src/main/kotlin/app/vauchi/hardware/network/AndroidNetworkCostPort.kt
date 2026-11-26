@@ -3,6 +3,7 @@
 
 package app.vauchi.hardware.network
 
+import android.content.Context
 import app.vauchi.contract.Event
 import app.vauchi.contract.NetworkCost
 
@@ -10,6 +11,8 @@ class AndroidNetworkCostPort internal constructor(
     private val platform: NetworkCostPlatform,
     private val onEvent: (Event) -> Unit,
 ) : AutoCloseable {
+    constructor(context: Context, onEvent: (Event) -> Unit) : this(AndroidNetworkCostPlatform(context), onEvent)
+
     private class Watch {
         var lease: AutoCloseable? = null
         var last: NetworkCost? = null
