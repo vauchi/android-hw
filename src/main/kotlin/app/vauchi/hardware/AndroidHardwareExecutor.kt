@@ -66,11 +66,12 @@ class AndroidHardwareExecutor(
         return deliver(Event.HardwareCapabilitiesReported(capabilities.detect()))
     }
 
-    fun startNetworkCostObservation(): Boolean =
-        synchronized(guard) {
-            if (closed) return false
-            networkCost.start() && !closed
-        }
+    fun startNetworkCostObservation(): Boolean {
+        if (synchronized(guard) { closed }) return false
+        // Native publication acquires the owner after its port; do not reverse that lock order.
+        val started = networkCost.start()
+        return synchronized(guard) { started && !closed }
+    }
 
     suspend fun executeAsync(command: Command): Boolean {
         val caller = currentCoroutineContext()
