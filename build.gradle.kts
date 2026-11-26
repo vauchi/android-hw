@@ -18,6 +18,7 @@ android {
     namespace = "app.vauchi.hardware"
     compileSdk = 36
     defaultConfig { minSdk = 26 }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -31,7 +32,14 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     api("app.vauchi:contract:0.102.0")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.core:core-ktx:1.15.0")
+    api("androidx.lifecycle:lifecycle-runtime:2.8.7")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.kotest:kotest-property:5.9.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.ow2.asm:asm:9.10.1")
+    testImplementation("androidx.test:core:1.6.1")
 }
