@@ -50,10 +50,10 @@ class AndroidUserPresencePort internal constructor(
 
     suspend fun execute(command: Command): Event? {
         if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret) return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || activity() == null || !canSealUserPresence()) {
-            return Event.HardwareUnavailable("user_presence")
-        }
         return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || activity() == null || !canSealUserPresence()) {
+                return Event.HardwareUnavailable("user_presence")
+            }
             nativeBackend().execute(command)
         } catch (cancelled: CancellationException) {
             throw cancelled

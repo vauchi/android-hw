@@ -54,6 +54,14 @@ class AndroidUserPresencePortTest {
         }
 
     @Test
+    fun failedHostLookupReturnsAPayloadFreeNativeOutcome() =
+        runBlocking {
+            val port = AndroidUserPresencePort(context) { throw SecurityException("private Activity details") }
+            assertEquals(Event.HardwareUnavailable("user_presence"), port.execute(reveal))
+            assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
+        }
+
+    @Test
     fun capabilityUsesNativeAuthenticationAndKeystoreAvailabilityWithoutCreatingASecret() {
         val port = AndroidUserPresencePort(context) { null }
         if (Build.VERSION.SDK_INT < 30) {
