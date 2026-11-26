@@ -60,6 +60,7 @@ class AndroidHardwareCapabilitiesTest {
     private val cameras = shadowOf(application.getSystemService(Context.CAMERA_SERVICE) as CameraManager)
     private val audio = shadowOf(application.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
     private var accept = true
+    private var captureStarts = 0
 
     @Before
     fun prepareNativeFacts() {
@@ -92,7 +93,10 @@ class AndroidHardwareCapabilitiesTest {
     private fun owner(native: AndroidUserPresencePort? = null): AndroidHardwareExecutor =
         AndroidHardwareExecutor(
             application,
-            CameraPort { _, _ -> AutoCloseable {} },
+            CameraPort { _, _ ->
+                captureStarts++
+                AutoCloseable {}
+            },
             Executor(Runnable::run),
             userPresence = native,
             onEvent = { if (accept) events.add(it) else false },
@@ -144,6 +148,7 @@ class AndroidHardwareCapabilitiesTest {
         assertEquals(1.toUByte(), report(executor).cameraCount)
         cameras.addCamera("front", ShadowCameraCharacteristics.newCameraCharacteristics())
         assertEquals(2.toUByte(), report(executor).cameraCount)
+        assertEquals(0, captureStarts)
     }
 
     @Test
