@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.vauchi.contract.CameraPurpose
+import app.vauchi.contract.ContractBytes
 import app.vauchi.contract.Event
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -54,7 +55,7 @@ class AndroidCameraBackend(
                                 photos.capture { bytes ->
                                     if (!session.closed.get()) {
                                         val event =
-                                            bytes?.let { Event.ImageReceived(it.map(Byte::toUByte)) }
+                                            bytes?.let { Event.ImageReceived(ContractBytes.copyOf(it)) }
                                                 ?: Event.ImagePickCancelled
                                         main.execute { session.finish(event) }
                                     }
