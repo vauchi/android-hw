@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,7 +108,7 @@ class AndroidHardwareUserPresenceTest {
             val pending = async(start = CoroutineStart.UNDISPATCHED) { executor.executeAsync(create) }
             assertTrue(held.isActive)
             executor.close()
-            pending.join()
+            withTimeout(2_000) { pending.join() }
             assertTrue(pending.isCancelled)
             assertTrue(held.isCancelled)
             held.resume(UserPresenceCheck.Unlocked(cipher))
@@ -123,7 +124,7 @@ class AndroidHardwareUserPresenceTest {
             val executor = owner()
             val pending = async(start = CoroutineStart.UNDISPATCHED) { executor.executeAsync(create) }
             pending.cancel()
-            pending.join()
+            withTimeout(2_000) { pending.join() }
             assertTrue(held.isCancelled)
             assertEquals(emptyList<Event>(), events)
             prompt.next = { UserPresenceCheck.Unlocked(it) }
@@ -140,7 +141,7 @@ class AndroidHardwareUserPresenceTest {
             assertFalse(executor.executeAsync(Command.RevealUserPresenceSecret("second reason")))
             assertEquals(listOf(create.prompt), prompt.reasons)
             pending.cancel()
-            pending.join()
+            withTimeout(2_000) { pending.join() }
             assertEquals(emptyList<Event>(), events)
         }
 
@@ -150,7 +151,7 @@ class AndroidHardwareUserPresenceTest {
             val executor = owner()
             val cancelled = Job().also { it.cancel() }
             val pending = async(cancelled, start = CoroutineStart.UNDISPATCHED) { executor.executeAsync(create) }
-            pending.join()
+            withTimeout(2_000) { pending.join() }
             assertTrue(pending.isCancelled)
             assertEquals(emptyList<String>(), prompt.reasons)
             assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
