@@ -34,12 +34,16 @@ class AndroidHardwareExecutorTest {
     private val eventExecutor = Executor(delivery::addLast)
     private var cameraCallback: ((Event) -> Unit)? = null
     private var cameraReleases = 0
+    private var cameraReleasedOnMain: Boolean? = null
     private var accept = true
     private var onAccepted: () -> Unit = {}
     private val camera =
         CameraPort { _, emit ->
             cameraCallback = emit
-            AutoCloseable { cameraReleases++ }
+            AutoCloseable {
+                cameraReleases++
+                cameraReleasedOnMain = Looper.myLooper() == Looper.getMainLooper()
+            }
         }
     private val executor =
         AndroidHardwareExecutor(application, camera, eventExecutor) { event ->
@@ -59,6 +63,19 @@ class AndroidHardwareExecutorTest {
 
     private fun drain() {
         while (delivery.isNotEmpty()) delivery.removeFirst().run()
+    }
+
+    @Test
+    fun closingFromANativeWorkerFencesImmediatelyAndReleasesOnTheMainOwner() {
+        assertTrue(executor.execute(capture()))
+        val worker = Thread { executor.close() }
+        worker.start()
+        worker.join(2000)
+        assertFalse(worker.isAlive)
+        assertFalse(executor.execute(capture()))
+        main.idle()
+        assertEquals(1, cameraReleases)
+        assertEquals(true, cameraReleasedOnMain)
     }
 
     @Test

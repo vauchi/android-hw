@@ -4,6 +4,7 @@
 package app.vauchi.hardware
 
 import android.content.Context
+import androidx.core.content.ContextCompat
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import app.vauchi.hardware.audio.AndroidAudioPort
@@ -32,6 +33,7 @@ class AndroidHardwareExecutor(
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
+    private val main = ContextCompat.getMainExecutor(context.applicationContext)
     private var closed = false
     private val camera = CameraController(cameraPort, ::deliver)
     private val wakeup = AndroidWakeupPort(::deliver)
@@ -66,7 +68,10 @@ class AndroidHardwareExecutor(
                 closed = true
                 locationLease.also { locationLease = null }
             }
-        listOfNotNull(location, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+        // Native callbacks can hold adapter locks; cleanup returns to the Android owner.
+        main.execute {
+            listOfNotNull(location, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+        }
     }
 
     private fun deliver(event: Event) {
