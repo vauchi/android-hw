@@ -3,7 +3,11 @@
 
 package app.vauchi.hardware.permissions
 
-/** Native permission launch and callback ownership; calls run on the Android main owner. */
+/**
+ * Calls and callbacks run on Android's main owner. Closing a lease fences
+ * delivery; the OS dialog remains reserved until its reply or host destruction.
+ * Assembly supplies one host for each Activity permission lane.
+ */
 fun interface PermissionRequestHost {
     fun request(
         permissions: List<String>,

@@ -22,6 +22,8 @@ import app.vauchi.hardware.network.AndroidNetworkCostPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
 import app.vauchi.hardware.notifications.AndroidNotificationPort
+import app.vauchi.hardware.permissions.AndroidPermissionPort
+import app.vauchi.hardware.permissions.PermissionRequestHost
 import app.vauchi.hardware.security.AndroidUserPresencePort
 import app.vauchi.hardware.storage.AndroidRestorableStatePort
 import app.vauchi.hardware.wakeup.AndroidWakeupPort
@@ -47,6 +49,7 @@ class AndroidHardwareExecutor(
     notificationIntent: Intent? = null,
     notificationChannels: List<NotificationChannel> = emptyList(),
     notificationChannelBindings: Map<String, String> = emptyMap(),
+    permissionHost: PermissionRequestHost? = null,
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -66,6 +69,7 @@ class AndroidHardwareExecutor(
     private val state = AndroidRestorableStatePort(context, ::deliver)
     private val location = AndroidLocationPort(context, ::deliver)
     private val networkCost = AndroidNetworkCostPort(context, ::deliver)
+    private val permissions = AndroidPermissionPort(context, permissionHost, ::deliver)
     private val notifications =
         notificationIntent?.let {
             AndroidNotificationPort(context, it, notificationChannels, ::deliver, notificationChannelBindings)
@@ -162,7 +166,7 @@ class AndroidHardwareExecutor(
                 if (!closed) locationLease = location.request(command, ::deliver)
                 return true
             }
-            camera.execute(command) || wakeup.execute(command) || motion.execute(command) ||
+            permissions.execute(command) || camera.execute(command) || wakeup.execute(command) || motion.execute(command) ||
                 ble.execute(command) || audio.execute(command) || nfc.execute(command) || state.execute(command)
         }
 
@@ -181,7 +185,7 @@ class AndroidHardwareExecutor(
         main.execute {
             val lifecycle = synchronized(guard) { boundLifecycle.also { boundLifecycle = null } }
             release(AutoCloseable { lifecycle?.removeObserver(lifecycleObserver) })
-            listOfNotNull(location, networkCost, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+            listOfNotNull(location, networkCost, permissions, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
         }
     }
 
