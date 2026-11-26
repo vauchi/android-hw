@@ -52,8 +52,17 @@ class AndroidHardwareExecutor(
     private val location = AndroidLocationPort(context, ::deliver)
     private var locationLease: AutoCloseable? = null
     private var authentication: CompletableJob? = null
+    private val capabilities =
+        AndroidCapabilityProbe(context, audio::capability, motion::isAvailable) {
+            userPresence?.canSealUserPresence() == true
+        }
 
     fun readRestorableState(): String? = synchronized(guard) { if (closed) null else state.read() }
+
+    fun reportCapabilities(): Boolean {
+        if (synchronized(guard) { closed }) return false
+        return deliver(Event.HardwareCapabilitiesReported(capabilities.detect()))
+    }
 
     suspend fun executeAsync(command: Command): Boolean {
         val caller = currentCoroutineContext()
@@ -117,10 +126,10 @@ class AndroidHardwareExecutor(
         }
     }
 
-    private fun deliver(event: Event) {
+    private fun deliver(event: Event): Boolean {
         val accepted =
             synchronized(guard) {
-                if (closed) return
+                if (closed) return false
                 try {
                     onEvent(event)
                 } catch (_: Exception) {
@@ -128,6 +137,7 @@ class AndroidHardwareExecutor(
                 }
             }
         if (!accepted) close()
+        return accepted
     }
 
     private fun release(resource: AutoCloseable?) {

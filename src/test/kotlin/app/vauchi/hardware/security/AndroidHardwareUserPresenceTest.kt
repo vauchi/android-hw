@@ -7,6 +7,7 @@ import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
+import android.os.Build
 import android.os.Looper
 import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ApplicationProvider
@@ -52,6 +53,7 @@ class AndroidHardwareUserPresenceTest {
     @Before
     fun prepareNativeSecurity() {
         AndroidKeystoreDevice.install()
+        if (Build.VERSION.SDK_INT < 30) return
         shadowOf(application.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).setIsDeviceSecure(true)
         Shadow
             .extract<ShadowBiometricManager>(application.getSystemService(Context.BIOMETRIC_SERVICE) as BiometricManager)
@@ -169,5 +171,15 @@ class AndroidHardwareUserPresenceTest {
             assertTrue(owner().executeAsync(Command.ScheduleWakeup(0u, 0u, 0u, 0u, 0u)))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf(Event.WakeupFired), events)
+        }
+
+    @Test
+    @Config(sdk = [26])
+    fun olderAndroidRefusesSealingBeforeAcquiringAPromptOrSecret() =
+        runBlocking {
+            assertTrue(owner().executeAsync(create))
+            assertEquals(listOf(Event.HardwareUnavailable("user_presence")), events)
+            assertEquals(emptyList<String>(), prompt.reasons)
+            assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
         }
 }
