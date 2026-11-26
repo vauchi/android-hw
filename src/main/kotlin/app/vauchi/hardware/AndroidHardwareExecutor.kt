@@ -15,8 +15,14 @@ import app.vauchi.hardware.location.AndroidLocationPort
 import app.vauchi.hardware.motion.AndroidMotionPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
+import app.vauchi.hardware.security.AndroidUserPresencePort
 import app.vauchi.hardware.storage.AndroidRestorableStatePort
 import app.vauchi.hardware.wakeup.AndroidWakeupPort
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 
 /**
@@ -30,6 +36,7 @@ class AndroidHardwareExecutor(
     cameraPort: CameraPort,
     eventsExecutor: Executor,
     readerHost: NfcReaderHost? = null,
+    private val userPresence: AndroidUserPresencePort? = null,
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -44,8 +51,40 @@ class AndroidHardwareExecutor(
     private val state = AndroidRestorableStatePort(context, ::deliver)
     private val location = AndroidLocationPort(context, ::deliver)
     private var locationLease: AutoCloseable? = null
+    private var authentication: CompletableJob? = null
 
     fun readRestorableState(): String? = synchronized(guard) { if (closed) null else state.read() }
+
+    suspend fun executeAsync(command: Command): Boolean {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret) return execute(command)
+        val operation = Job(caller[Job])
+        val admitted =
+            synchronized(guard) {
+                if (closed || authentication != null) {
+                    false
+                } else {
+                    authentication = operation
+                    true
+                }
+            }
+        if (!admitted) {
+            operation.complete()
+            return false
+        }
+        try {
+            withContext(operation) {
+                val event = userPresence?.execute(command) ?: Event.HardwareUnavailable("user_presence")
+                currentCoroutineContext().ensureActive()
+                deliver(event)
+            }
+            return true
+        } finally {
+            synchronized(guard) { if (authentication === operation) authentication = null }
+            operation.complete()
+        }
+    }
 
     fun execute(command: Command): Boolean =
         synchronized(guard) {
@@ -62,12 +101,16 @@ class AndroidHardwareExecutor(
         }
 
     override fun close() {
-        val location =
+        val (location, prompt) =
             synchronized(guard) {
                 if (closed) return
                 closed = true
-                locationLease.also { locationLease = null }
+                Pair(locationLease, authentication).also {
+                    locationLease = null
+                    authentication = null
+                }
             }
+        prompt?.cancel()
         // Native callbacks can hold adapter locks; cleanup returns to the Android owner.
         main.execute {
             listOfNotNull(location, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
