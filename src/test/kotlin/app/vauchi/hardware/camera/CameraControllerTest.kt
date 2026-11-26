@@ -87,6 +87,37 @@ class CameraControllerTest {
     }
 
     @Test
+    fun repeatingTheCurrentCameraSelectionDoesNotInterruptCapture() {
+        val camera = FakeCamera()
+        val controller = CameraController(camera) { }
+        controller.execute(Command.CameraCapture("opaque-1", CameraPurpose.QrScan))
+
+        assertTrue(controller.execute(Command.SwitchCamera(false)))
+        assertEquals(1, camera.opened.size)
+        assertFalse(camera.opened.single().closed)
+        assertTrue(controller.execute(Command.SwitchCamera(true)))
+        assertEquals(2, camera.opened.size)
+        assertTrue(controller.execute(Command.SwitchCamera(true)))
+        assertEquals(2, camera.opened.size)
+        assertFalse(camera.opened.last().closed)
+    }
+
+    @Test
+    fun permissionRevocationClosesCaptureAndDropsLaterFrames() {
+        val camera = FakeCamera()
+        val events = mutableListOf<Event>()
+        val controller = CameraController(camera, events::add)
+        controller.execute(Command.CameraCapture("opaque-1", CameraPurpose.QrScan))
+        val capture = camera.opened.single()
+
+        capture.emit(Event.PermissionDenied("camera"))
+        capture.emit(Event.QrScanned("late"))
+
+        assertTrue(capture.closed)
+        assertEquals(listOf(Event.PermissionDenied("camera")), events)
+    }
+
+    @Test
     fun aSynchronousResultStillClosesTheLeaseReturnedAfterIt() {
         val camera = FakeCamera().apply { immediate = Event.QrScanned("immediate") }
         val events = mutableListOf<Event>()
