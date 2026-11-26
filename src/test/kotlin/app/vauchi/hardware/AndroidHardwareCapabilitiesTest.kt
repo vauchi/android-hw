@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.biometrics.BiometricManager
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -107,6 +108,15 @@ class AndroidHardwareCapabilitiesTest {
         return (events.last() as Event.HardwareCapabilitiesReported).capabilities
     }
 
+    private fun addCamera(
+        id: String,
+        facing: Int = CameraCharacteristics.LENS_FACING_BACK,
+    ) {
+        val characteristics = ShadowCameraCharacteristics.newCameraCharacteristics()
+        shadowOf(characteristics).set(CameraCharacteristics.LENS_FACING, facing)
+        cameras.addCamera(id, characteristics)
+    }
+
     @Test
     fun missingHardwareReportsCanonicalConservativeFactsAndTheNativeModel() {
         val capabilities = report()
@@ -131,7 +141,7 @@ class AndroidHardwareCapabilitiesTest {
         features.setSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE, true)
         features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
         features.setSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE, true)
-        cameras.addCamera("rear", ShadowCameraCharacteristics.newCameraCharacteristics())
+        addCamera("rear")
         val capabilities = report()
         assertTrue(capabilities.hasNfc)
         assertTrue(capabilities.hasBle)
@@ -144,9 +154,9 @@ class AndroidHardwareCapabilitiesTest {
     @Test
     fun refreshCountsCurrentNativeCamerasWithoutOpeningCapture() {
         val executor = owner()
-        cameras.addCamera("rear", ShadowCameraCharacteristics.newCameraCharacteristics())
+        addCamera("rear")
         assertEquals(1.toUByte(), report(executor).cameraCount)
-        cameras.addCamera("front", ShadowCameraCharacteristics.newCameraCharacteristics())
+        addCamera("front", CameraCharacteristics.LENS_FACING_FRONT)
         assertEquals(2.toUByte(), report(executor).cameraCount)
         assertEquals(0, captureStarts)
     }
@@ -190,7 +200,7 @@ class AndroidHardwareCapabilitiesTest {
     @Test
     fun nativeCameraCountsOutsideTheContractRangeDoNotWrap() {
         features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
-        repeat(256) { cameras.addCamera("camera-$it", ShadowCameraCharacteristics.newCameraCharacteristics()) }
+        repeat(256) { addCamera("camera-$it") }
         val capabilities = report()
         assertNull(capabilities.cameraCount)
         assertTrue(capabilities.hasCamera)
@@ -204,6 +214,35 @@ class AndroidHardwareCapabilitiesTest {
         assertEquals(AudioCapability.None, capabilities.audio)
         assertTrue(capabilities.hasBle)
         assertEquals(1, events.size)
+    }
+
+    @Test
+    fun multipleRearLensesDoNotAdvertiseAnUnavailableFrontCameraSwitch() {
+        addCamera("wide")
+        addCamera("telephoto")
+        val executor = owner()
+        assertEquals(1.toUByte(), report(executor).cameraCount)
+        addCamera("front", CameraCharacteristics.LENS_FACING_FRONT)
+        assertEquals(2.toUByte(), report(executor).cameraCount)
+        assertEquals(0, captureStarts)
+    }
+
+    @Test
+    fun missingLensMetadataReportsAnUnknownCount() {
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        cameras.addCamera("unknown", ShadowCameraCharacteristics.newCameraCharacteristics())
+        val capabilities = report()
+        assertNull(capabilities.cameraCount)
+        assertTrue(capabilities.hasCamera)
+    }
+
+    @Test
+    fun anExternalOnlyDeviceDoesNotClaimAFrontOrRearCaptureTarget() {
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        addCamera("external", CameraCharacteristics.LENS_FACING_EXTERNAL)
+        val capabilities = report()
+        assertEquals(0.toUByte(), capabilities.cameraCount)
+        assertFalse(capabilities.hasCamera)
     }
 
     @Test

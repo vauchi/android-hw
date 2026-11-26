@@ -5,6 +5,7 @@ package app.vauchi.hardware
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
 import androidx.biometric.BiometricManager
@@ -24,12 +25,20 @@ internal class AndroidCapabilityProbe(
     fun detect(): DeviceCapabilities {
         val cameras =
             read<UByte?>(null) {
-                val manager = application.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-                manager
-                    ?.cameraIdList
-                    ?.size
-                    ?.takeIf { it <= UByte.MAX_VALUE.toInt() }
-                    ?.toUByte()
+                val manager = application.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return@read null
+                val ids = manager.cameraIdList
+                if (ids.size > UByte.MAX_VALUE.toInt()) return@read null
+                // CameraXCapture selects front/back directions rather than individual auxiliary lenses.
+                val directions = mutableSetOf<Int>()
+                for (id in ids) {
+                    val facing = manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ?: return@read null
+                    when (facing) {
+                        CameraCharacteristics.LENS_FACING_FRONT, CameraCharacteristics.LENS_FACING_BACK -> directions.add(facing)
+                        CameraCharacteristics.LENS_FACING_EXTERNAL -> Unit
+                        else -> return@read null
+                    }
+                }
+                directions.size.toUByte()
             }
         val biometrics =
             read(false) {
