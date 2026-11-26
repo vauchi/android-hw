@@ -206,6 +206,63 @@ class AndroidNotificationPortTest {
     }
 
     @Test
+    fun nativeConfigurationCanBindAnOpaqueHandleToAnExistingOsChannelId() {
+        val retained = NotificationChannel("retained-native-id", "Kept native channel", NotificationManager.IMPORTANCE_DEFAULT)
+        val bound =
+            AndroidNotificationPort(
+                application,
+                launch,
+                listOf(retained),
+                events::add,
+                channelBindings =
+                    mapOf("opaque-channel" to retained.id),
+            )
+        assertTrue(bound.execute(Command.PostNotification(prepared())))
+        val posted = manager.activeNotifications.single()
+        assertEquals(retained.id, posted.notification.channelId)
+        assertEquals("opaque-replacement-id", posted.tag)
+        assertEquals(null, manager.getNotificationChannel("opaque-channel"))
+        assertEquals(emptyList<Event>(), events)
+    }
+
+    @Test
+    fun rebindingTheCoreHandleDoesNotEnableTheUsersPreviouslyDisabledNativeChannel() {
+        manager.createNotificationChannel(
+            NotificationChannel("retained-native-id", "Kept native channel", NotificationManager.IMPORTANCE_NONE),
+        )
+        val configured = NotificationChannel("retained-native-id", "Kept native channel", NotificationManager.IMPORTANCE_HIGH)
+        val bound =
+            AndroidNotificationPort(
+                application,
+                launch,
+                listOf(configured),
+                events::add,
+                channelBindings =
+                    mapOf("opaque-channel" to configured.id),
+            )
+        assertTrue(bound.execute(Command.PostNotification(prepared())))
+        assertEquals(0, manager.activeNotifications.size)
+        assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(configured.id).importance)
+        assertEquals(listOf(Event.PermissionDenied("notifications")), events)
+    }
+
+    @Test
+    fun aBrokenExplicitNativeBindingCannotFallBackToAChannelWithTheSameCoreName() {
+        val bound =
+            AndroidNotificationPort(
+                application,
+                launch,
+                channels,
+                events::add,
+                channelBindings =
+                    mapOf("opaque-channel" to "missing-native-id"),
+            )
+        assertTrue(bound.execute(Command.PostNotification(prepared())))
+        assertEquals(0, manager.activeNotifications.size)
+        assertEquals(listOf(Event.HardwareError(error = "notification_channel_unregistered", transport = "notifications")), events)
+    }
+
+    @Test
     fun anExplicitlyForeignLaunchTargetCannotTurnAnOpaqueLinkIntoAnExternalLaunch() {
         val external = Intent(Intent.ACTION_VIEW).setComponent(ComponentName("other.app", "other.app.Entry"))
         val foreign = AndroidNotificationPort(application, external, channels, events::add)

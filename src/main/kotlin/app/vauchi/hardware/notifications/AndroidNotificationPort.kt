@@ -27,10 +27,12 @@ class AndroidNotificationPort(
     launchIntent: Intent,
     channels: List<NotificationChannel>,
     private val onEvent: (Event) -> Unit,
+    channelBindings: Map<String, String> = emptyMap(),
 ) {
     private val application = context.applicationContext
     private val entry = Intent(launchIntent)
     private val nativeChannels = channels.toList()
+    private val bindings = channelBindings.toMap()
 
     fun execute(command: Command): Boolean {
         if (command !is Command.PostNotification) return false
@@ -66,7 +68,9 @@ class AndroidNotificationPort(
             return
         }
         manager.createNotificationChannels(nativeChannels)
-        val channel = manager.getNotificationChannel(prepared.channelId)
+        // Reuse registered native IDs on upgrade so the user's channel settings survive.
+        val nativeId = bindings[prepared.channelId] ?: prepared.channelId
+        val channel = manager.getNotificationChannel(nativeId)
         if (channel == null) {
             onEvent(Event.HardwareError(error = "notification_channel_unregistered", transport = "notifications"))
             return
@@ -85,7 +89,7 @@ class AndroidNotificationPort(
             }
         val notification =
             NotificationCompat
-                .Builder(application, prepared.channelId)
+                .Builder(application, nativeId)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle(prepared.title)
                 .setContentText(prepared.body)
