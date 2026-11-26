@@ -3,7 +3,9 @@
 
 package app.vauchi.hardware
 
+import android.app.NotificationChannel
 import android.content.Context
+import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
@@ -16,6 +18,7 @@ import app.vauchi.hardware.motion.AndroidMotionPort
 import app.vauchi.hardware.network.AndroidNetworkCostPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
+import app.vauchi.hardware.notifications.AndroidNotificationPort
 import app.vauchi.hardware.security.AndroidUserPresencePort
 import app.vauchi.hardware.storage.AndroidRestorableStatePort
 import app.vauchi.hardware.wakeup.AndroidWakeupPort
@@ -38,6 +41,9 @@ class AndroidHardwareExecutor(
     eventsExecutor: Executor,
     readerHost: NfcReaderHost? = null,
     private val userPresence: AndroidUserPresencePort? = null,
+    notificationIntent: Intent? = null,
+    notificationChannels: List<NotificationChannel> = emptyList(),
+    notificationChannelBindings: Map<String, String> = emptyMap(),
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -52,6 +58,10 @@ class AndroidHardwareExecutor(
     private val state = AndroidRestorableStatePort(context, ::deliver)
     private val location = AndroidLocationPort(context, ::deliver)
     private val networkCost = AndroidNetworkCostPort(context, ::deliver)
+    private val notifications =
+        notificationIntent?.let {
+            AndroidNotificationPort(context, it, notificationChannels, ::deliver, notificationChannelBindings)
+        }
     private var locationLease: AutoCloseable? = null
     private var authentication: CompletableJob? = null
     private val capabilities =
@@ -107,6 +117,11 @@ class AndroidHardwareExecutor(
     fun execute(command: Command): Boolean =
         synchronized(guard) {
             if (closed) return false
+            if (command is Command.PostNotification) {
+                val port = notifications
+                if (port == null) deliver(Event.HardwareUnavailable("notifications")) else port.execute(command)
+                return true
+            }
             if (command is Command.LocationRequest) {
                 val previous = locationLease
                 locationLease = null
