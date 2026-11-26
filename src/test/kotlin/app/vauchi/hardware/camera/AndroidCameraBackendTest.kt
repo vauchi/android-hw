@@ -33,20 +33,12 @@ class AndroidCameraBackendTest {
 
     private val host = Host()
     private val events = mutableListOf<Event>()
-    private var permissionResult: ((Boolean) -> Unit)? = null
     private var photoResult: ((ByteArray?) -> Unit)? = null
-    private var permissionRequests = 0
-    private var permissionCloses = 0
     private var photoCloses = 0
     private val backend =
         AndroidCameraBackend(
             context,
             { host },
-            CameraPermissionHost { callback ->
-                permissionRequests++
-                permissionResult = callback
-                AutoCloseable { permissionCloses++ }
-            },
             PhotoCaptureHost { callback ->
                 photoResult = callback
                 AutoCloseable { photoCloses++ }
@@ -63,42 +55,34 @@ class AndroidCameraBackendTest {
     private fun settle() = shadowOf(Looper.getMainLooper()).idle()
 
     @Test
-    fun denialReportsTheCameraPermissionAndReleasesItsRequest() {
+    fun denialReportsTheCameraPermissionWithoutWaitingForAPrompt() {
         val lease = backend.open(CameraRequest("opaque", CameraPurpose.QrScan, false), SurfaceView(context), events::add)
         settle()
-        assertEquals(1, permissionRequests)
-
-        permissionResult!!.invoke(false)
-        settle()
+        assertEquals(listOf(Event.PermissionDenied("camera")), events)
         lease.close()
         settle()
 
         assertEquals(listOf(Event.PermissionDenied("camera")), events)
-        assertEquals(1, permissionCloses)
+        assertEquals(0, photoCloses)
         assertEquals(null, photoResult)
     }
 
     @Test
-    fun aGrantArrivingAfterCancellationCannotStartCameraWork() {
+    fun cancellationBeforeTheQueuedStartCannotAcquireTheCamera() {
         val lease = backend.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
-        settle()
-        assertEquals(1, permissionRequests)
         lease.close()
-        settle()
-        permissionResult!!.invoke(true)
+        shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
         settle()
 
         assertEquals(emptyList<Event>(), events)
         assertEquals(null, photoResult)
-        assertEquals(1, permissionCloses)
+        assertEquals(0, photoCloses)
     }
 
     @Test
     fun aPhotoResultIsCopiedIntoTheCanonicalEventAndReleased() {
+        shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
         val lease = backend.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
-        settle()
-        assertEquals(1, permissionRequests)
-        permissionResult!!.invoke(true)
         settle()
         val bytes = byteArrayOf(1, 2, 3)
         photoResult!!.invoke(bytes)
@@ -107,9 +91,8 @@ class AndroidCameraBackendTest {
         lease.close()
         settle()
 
-        assertEquals(listOf(Event.PermissionGranted("camera"), Event.ImageReceived(listOf(1u, 2u, 3u).map { it.toUByte() })), events)
+        assertEquals(listOf(Event.ImageReceived(listOf(1u, 2u, 3u).map { it.toUByte() })), events)
         assertEquals(1, photoCloses)
-        assertEquals(1, permissionCloses)
     }
 
     @Test
@@ -121,6 +104,24 @@ class AndroidCameraBackendTest {
         settle()
 
         assertEquals(listOf(Event.HardwareUnavailable("camera")), events)
-        assertEquals(0, permissionRequests)
+        assertEquals(null, photoResult)
+    }
+
+    @Test
+    fun permissionRevokedAtNativePhotoAcquisitionIsReportedAsDenial() {
+        shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
+        val revoked =
+            AndroidCameraBackend(
+                context,
+                { host },
+                PhotoCaptureHost { throw SecurityException("sensitive-native-description") },
+                events::add,
+            )
+        val lease = revoked.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
+        settle()
+        lease.close()
+        settle()
+        assertEquals(listOf(Event.PermissionDenied("camera")), events)
+        assertEquals(0, photoCloses)
     }
 }

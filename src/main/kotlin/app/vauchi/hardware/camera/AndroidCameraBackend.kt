@@ -15,10 +15,6 @@ import app.vauchi.contract.ContractBytes
 import app.vauchi.contract.Event
 import java.util.concurrent.atomic.AtomicBoolean
 
-fun interface CameraPermissionHost {
-    fun request(onResult: (Boolean) -> Unit): AutoCloseable
-}
-
 fun interface PhotoCaptureHost {
     fun capture(onResult: (ByteArray?) -> Unit): AutoCloseable
 }
@@ -26,7 +22,6 @@ fun interface PhotoCaptureHost {
 class AndroidCameraBackend(
     context: Context,
     private val owner: () -> LifecycleOwner?,
-    private val permissions: CameraPermissionHost,
     private val photos: PhotoCaptureHost,
     private val onFailure: (Event) -> Unit,
 ) : PreviewCameraBackend<SurfaceView> {
@@ -78,26 +73,10 @@ class AndroidCameraBackend(
                 if (ContextCompat.checkSelfPermission(application, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                     start()
                 } else {
-                    val answered = AtomicBoolean(false)
-                    session.own(
-                        permissions.request { granted ->
-                            main.execute {
-                                if (!session.closed.get() && answered.compareAndSet(false, true)) {
-                                    if (granted) {
-                                        session.report(Event.PermissionGranted("camera"))
-                                        try {
-                                            start()
-                                        } catch (_: Exception) {
-                                            session.finish(Event.HardwareError(error = "camera_start_failed", transport = "camera"))
-                                        }
-                                    } else {
-                                        session.finish(Event.PermissionDenied("camera"))
-                                    }
-                                }
-                            }
-                        },
-                    )
+                    session.finish(Event.PermissionDenied("camera"))
                 }
+            } catch (_: SecurityException) {
+                session.finish(Event.PermissionDenied("camera"))
             } catch (_: Exception) {
                 session.finish(Event.HardwareError(error = "camera_start_failed", transport = "camera"))
             }

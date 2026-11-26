@@ -29,19 +29,7 @@ class AndroidLocationPortTest {
     private val locations = shadowOf(manager)
     private val main = shadowOf(Looper.getMainLooper())
     private val events = mutableListOf<Event>()
-    private var permissionResult: ((Boolean) -> Unit)? = null
-    private var permissionRequests = 0
-    private var permissionCloses = 0
-    private val port =
-        AndroidLocationPort(
-            context,
-            LocationPermissionHost { callback ->
-                permissionRequests++
-                permissionResult = callback
-                AutoCloseable { permissionCloses++ }
-            },
-            events::add,
-        )
+    private val port = AndroidLocationPort(context, events::add)
 
     @Before
     fun prepareProvidersWithoutPermission() {
@@ -68,48 +56,41 @@ class AndroidLocationPortTest {
     }
 
     @Test
-    fun permissionDenialFinishesAndClosesThePermissionRequest() {
+    fun permissionDenialFinishesWithoutWaitingForAPrompt() {
         val lease = start()
-        assertEquals(1, permissionRequests)
-        permissionResult!!.invoke(false)
-        main.idle()
+        assertEquals(listOf(Event.PermissionDenied("location")), events)
         main.idleFor(Duration.ofSeconds(2))
         lease.close()
         main.idle()
 
         assertEquals(listOf(Event.PermissionDenied("location")), events)
-        assertEquals(1, permissionCloses)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
     @Test
-    fun theDeadlineIncludesTimeSpentWaitingForPermission() {
+    fun grantingPermissionDoesNotRestartAnAlreadyDeniedCapture() {
         val lease = start()
-        assertEquals(1, permissionRequests)
+        assertEquals(listOf(Event.PermissionDenied("location")), events)
         main.idleFor(Duration.ofMillis(1000))
         shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        permissionResult!!.invoke(true)
+        main.idle()
+        locations.simulateLocation(fix())
         main.idle()
         lease.close()
         main.idle()
 
-        assertEquals(listOf(Event.HardwareUnavailable("location")), events)
-        assertEquals(1, permissionCloses)
+        assertEquals(listOf(Event.PermissionDenied("location")), events)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
     @Test
-    fun closingBeforePermissionArrivesSuppressesEveryLateResult() {
-        val lease = start()
-        assertEquals(1, permissionRequests)
+    fun cancellingBeforeTheQueuedStartPreventsAllProviderAcquisition() {
+        val lease = port.request(Command.LocationRequest(1000u), events::add)
         lease.close()
-        main.idle()
         shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        permissionResult!!.invoke(true)
         main.idleFor(Duration.ofSeconds(2))
 
         assertEquals(emptyList<Event>(), events)
-        assertEquals(1, permissionCloses)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
@@ -127,7 +108,6 @@ class AndroidLocationPortTest {
         main.idle()
 
         assertEquals(listOf(Event.LocationResult(accuracyMeters = 4f, latitude = 42.25, longitude = -71.5)), events)
-        assertEquals(0, permissionRequests)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
@@ -188,13 +168,12 @@ class AndroidLocationPortTest {
     }
 
     @Test
-    fun aGrantedRequestStillVerifiesTheActualPermissionBeforeCapture() {
-        start()
-        assertEquals(1, permissionRequests)
-        permissionResult!!.invoke(true)
+    fun permissionRevokedBeforeTheQueuedStartIsCheckedAtAcquisition() {
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        port.request(Command.LocationRequest(1000u), events::add)
+        shadowOf(context).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         main.idle()
         assertEquals(listOf(Event.PermissionDenied("location")), events)
-        assertEquals(1, permissionCloses)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 }

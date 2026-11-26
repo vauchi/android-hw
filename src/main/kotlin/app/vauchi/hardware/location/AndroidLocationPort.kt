@@ -18,13 +18,8 @@ import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import java.util.concurrent.atomic.AtomicBoolean
 
-fun interface LocationPermissionHost {
-    fun request(onResult: (Boolean) -> Unit): AutoCloseable
-}
-
 class AndroidLocationPort(
     context: Context,
-    private val permissions: LocationPermissionHost,
     private val onFailure: (Event) -> Unit,
 ) {
     private val application = context.applicationContext
@@ -45,7 +40,6 @@ class AndroidLocationPort(
         private var emit: ((Event) -> Unit)?,
     ) : AutoCloseable {
         private val closed = AtomicBoolean(false)
-        private var permissionLease: AutoCloseable? = null
         private var manager: LocationManager? = null
         private var listener: LocationListener? = null
         private val deadline = Runnable { finish(Event.HardwareUnavailable("location")) }
@@ -61,28 +55,7 @@ class AndroidLocationPort(
                 if (hasPermission()) {
                     openProvider()
                 } else {
-                    var answered = false
-                    val lease =
-                        permissions.request { allowed ->
-                            main.post {
-                                if (!closed.get() && !answered) {
-                                    answered = true
-                                    if (!allowed || !hasPermission()) {
-                                        finish(Event.PermissionDenied("location"))
-                                    } else {
-                                        try {
-                                            emit?.invoke(Event.PermissionGranted("location"))
-                                            openProvider()
-                                        } catch (_: SecurityException) {
-                                            finish(Event.PermissionDenied("location"))
-                                        } catch (_: Exception) {
-                                            finish(Event.HardwareError(error = "location_start_failed", transport = "location"))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    if (closed.get()) releasePermission(lease) else permissionLease = lease
+                    finish(Event.PermissionDenied("location"))
                 }
             } catch (_: SecurityException) {
                 finish(Event.PermissionDenied("location"))
@@ -188,18 +161,6 @@ class AndroidLocationPort(
             listener = null
             try {
                 if (updates != null) service?.removeUpdates(updates)
-            } catch (_: Exception) {
-                onFailure(Event.HardwareError(error = "location_cleanup_failed", transport = "location"))
-            } finally {
-                val lease = permissionLease
-                permissionLease = null
-                if (lease != null) releasePermission(lease)
-            }
-        }
-
-        private fun releasePermission(lease: AutoCloseable) {
-            try {
-                lease.close()
             } catch (_: Exception) {
                 onFailure(Event.HardwareError(error = "location_cleanup_failed", transport = "location"))
             }

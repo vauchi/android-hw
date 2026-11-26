@@ -6,6 +6,7 @@ package app.vauchi.hardware.location
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
@@ -47,64 +48,46 @@ class AndroidLocationFailureTest {
         }
 
     @Test
-    fun grantingPermissionStartsCaptureOnceAndThenReleasesBothLeases() {
-        var answer: ((Boolean) -> Unit)? = null
-        var closes = 0
-        val port =
-            AndroidLocationPort(
-                context,
-                LocationPermissionHost { callback ->
-                    answer = callback
-                    AutoCloseable { closes++ }
-                },
-                events::add,
-            )
+    fun aFreshCommandAfterTheDisplayGrantsPermissionOwnsItsOwnDeadline() {
+        val port = AndroidLocationPort(context, events::add)
+        val denied = port.request(Command.LocationRequest(1000u), events::add)
+        main.idle()
+        assertEquals(listOf(Event.PermissionDenied("location")), events)
+        main.idleFor(Duration.ofMillis(900))
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
         val lease = port.request(Command.LocationRequest(1000u), events::add)
         main.idle()
-        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-        answer!!.invoke(true)
-        answer!!.invoke(true)
-        main.idle()
+        main.idleFor(Duration.ofMillis(200))
         assertEquals(1, locations.locationUpdateListeners.size)
         locations.simulateLocation(fix().apply { provider = LocationManager.NETWORK_PROVIDER })
         main.idle()
         lease.close()
+        denied.close()
         main.idleFor(Duration.ofSeconds(2))
 
-        assertEquals(listOf(Event.PermissionGranted("location"), Event.LocationResult(4f, 42.25, -71.5)), events)
-        assertEquals(1, closes)
+        assertEquals(listOf(Event.PermissionDenied("location"), Event.LocationResult(4f, 42.25, -71.5)), events)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
     @Test
-    fun anExpiredOrAlreadyCancelledRequestDoesNotOpenThePermissionDialog() {
-        var requests = 0
-        val port =
-            AndroidLocationPort(
-                context,
-                LocationPermissionHost {
-                    requests++
-                    AutoCloseable {}
-                },
-                events::add,
-            )
+    fun anExpiredOrAlreadyCancelledRequestDoesNotAcquireAProvider() {
+        val port = AndroidLocationPort(context, events::add)
         port.request(Command.LocationRequest(0u), events::add)
         main.idle()
         assertEquals(listOf(Event.HardwareUnavailable("location")), events)
-        assertEquals(0, requests)
+        assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
 
         events.clear()
         port.request(Command.LocationRequest(1000u), events::add).close()
         main.idleFor(Duration.ofSeconds(2))
         assertEquals(emptyList<Event>(), events)
-        assertEquals(0, requests)
         assertEquals(emptyList<Any>(), locations.locationUpdateListeners)
     }
 
     @Test
     fun disablingTheSelectedProviderTerminatesCaptureImmediately() {
         shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        val port = AndroidLocationPort(context, LocationPermissionHost { error("already granted") }, events::add)
+        val port = AndroidLocationPort(context, events::add)
         val lease = port.request(Command.LocationRequest(1000u), events::add)
         main.idle()
         assertEquals(1, locations.locationUpdateListeners.size)
@@ -120,7 +103,7 @@ class AndroidLocationFailureTest {
     @Test
     fun malformedNativeFixesNeverReachTheContractAsCoordinates() {
         shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        val port = AndroidLocationPort(context, LocationPermissionHost { error("already granted") }, events::add)
+        val port = AndroidLocationPort(context, events::add)
         for (invalid in listOf(
             fix().apply { latitude = Double.NaN },
             fix().apply { latitude = 91.0 },
@@ -145,15 +128,18 @@ class AndroidLocationFailureTest {
     }
 
     @Test
-    fun aFailingPermissionHostProducesASanitizedTerminalError() {
-        val port =
-            AndroidLocationPort(
-                context,
-                LocationPermissionHost {
-                    throw IllegalStateException("sensitive-native-description")
-                },
-                events::add,
-            )
+    fun aFailingNativeProviderLookupProducesASanitizedTerminalError() {
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val unavailable =
+            object : ContextWrapper(context) {
+                override fun getApplicationContext(): Context = this
+
+                override fun getSystemService(name: String): Any? {
+                    if (name == Context.LOCATION_SERVICE) throw IllegalStateException("sensitive-native-description")
+                    return super.getSystemService(name)
+                }
+            }
+        val port = AndroidLocationPort(unavailable, events::add)
         port.request(Command.LocationRequest(1000u), events::add)
         main.idleFor(Duration.ofSeconds(2))
 
