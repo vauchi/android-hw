@@ -15,32 +15,44 @@ import androidx.core.content.ContextCompat
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class AndroidMotionPort(
     context: Context,
     private val onEvent: (Event) -> Unit,
 ) : AutoCloseable {
+    private class Epoch
+
     private val application = context.applicationContext
     private val manager = application.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val main = ContextCompat.getMainExecutor(application)
     private val handler = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean(false)
+    private val admission = Any()
+    private val epoch = AtomicReference(Epoch())
     private var current: Capture? = null
 
     fun isAvailable(): Boolean =
         application.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) &&
             manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
 
-    fun execute(command: Command): Boolean {
-        if (closed.get() || command !in listOf(Command.AccelerometerStart, Command.AccelerometerStop)) return false
-        main.execute {
-            if (closed.get()) return@execute
-            if (command == Command.AccelerometerStart) start() else stop()
+    /** Stop invalidates pending observations before asynchronous OS cleanup. */
+    fun execute(command: Command): Boolean =
+        synchronized(admission) {
+            if (closed.get() || command !in listOf(Command.AccelerometerStart, Command.AccelerometerStop)) return false
+            val expected = if (command == Command.AccelerometerStop) Epoch().also(epoch::set) else epoch.get()
+            main.execute {
+                if (closed.get()) return@execute
+                if (command == Command.AccelerometerStart) {
+                    if (epoch.get() === expected) start(expected)
+                } else {
+                    stop()
+                }
+            }
+            true
         }
-        return true
-    }
 
-    private fun start() {
+    private fun start(expected: Epoch) {
         if (current != null) return
         val service = manager
         val sensor = service?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -48,7 +60,7 @@ class AndroidMotionPort(
             onEvent(Event.HardwareUnavailable("accelerometer"))
             return
         }
-        val capture = Capture(service, sensor, handler, ::report)
+        val capture = Capture(service, sensor, handler, expected, ::report)
         current = capture
         try {
             if (!capture.open()) report(capture, Event.HardwareUnavailable("accelerometer"))
@@ -64,7 +76,7 @@ class AndroidMotionPort(
         event: Event,
     ) {
         main.execute {
-            if (closed.get() || current !== capture) return@execute
+            if (closed.get() || current !== capture || epoch.get() !== capture.epoch) return@execute
             if (event !is Event.AccelerometerData) stop()
             onEvent(event)
         }
@@ -89,6 +101,7 @@ class AndroidMotionPort(
         private var manager: SensorManager?,
         private val sensor: Sensor,
         private val handler: Handler,
+        val epoch: Epoch,
         @Volatile private var onEvent: ((Capture, Event) -> Unit)?,
     ) : SensorEventListener,
         AutoCloseable {

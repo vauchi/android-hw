@@ -188,6 +188,36 @@ class AndroidMotionPortTest {
     }
 
     @Test
+    fun stopInvalidatesAnObservationAlreadyQueuedForDelivery() {
+        assertEquals(true, port.execute(Command.AccelerometerStart))
+        main.idle()
+        sensors.sendSensorEventToListeners(sample())
+        assertEquals(true, port.execute(Command.AccelerometerStop))
+        main.idle()
+
+        assertEquals(emptyList<Event>(), events)
+        assertEquals(emptyList<Any>(), sensors.listeners)
+    }
+
+    @Test
+    fun stopCancelsAcquisitionThatHasNotReachedTheMainThread() {
+        sensors.removeSensor(accelerometer)
+        assertEquals(true, port.execute(Command.AccelerometerStart))
+        assertEquals(true, port.execute(Command.AccelerometerStop))
+        main.idle()
+        assertEquals(emptyList<Event>(), events)
+        assertEquals(emptyList<Any>(), sensors.listeners)
+
+        sensors.addSensor(accelerometer)
+        assertEquals(true, port.execute(Command.AccelerometerStart))
+        main.idle()
+        assertEquals(1, sensors.listeners.size)
+        port.close()
+        main.idle()
+        assertEquals(emptyList<Any>(), sensors.listeners)
+    }
+
+    @Test
     fun randomCommandSequencesPreserveSingleOwnershipAndTerminalClose() =
         runBlocking<Unit> {
             checkAll(100, Arb.list(Arb.enum<Operation>(), 1..40)) { operations ->
