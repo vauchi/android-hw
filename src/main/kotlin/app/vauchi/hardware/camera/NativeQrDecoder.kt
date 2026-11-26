@@ -8,6 +8,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.google.zxing.qrcode.QRCodeReader
 import java.nio.ByteBuffer
 
@@ -38,14 +39,20 @@ object NativeQrDecoder {
             for (x in 0 until width) pixels[targetRow + x] = view.get(sourceRow + x * pixelStride)
         }
         val source = PlanarYUVLuminanceSource(pixels, width, height, 0, 0, width, height, false)
+        val bitmap = BinaryBitmap(HybridBinarizer(source))
+        val hints = mapOf(DecodeHintType.CHARACTER_SET to "UTF-8", DecodeHintType.TRY_HARDER to true)
         return try {
             QRCodeReader()
                 .decode(
-                    BinaryBitmap(HybridBinarizer(source)),
-                    mapOf(DecodeHintType.CHARACTER_SET to "UTF-8", DecodeHintType.TRY_HARDER to true),
+                    bitmap,
+                    hints,
                 ).text
         } catch (_: ReaderException) {
-            null
+            try {
+                QRCodeMultiReader().decodeMultiple(bitmap, hints).firstOrNull()?.text
+            } catch (_: ReaderException) {
+                null
+            }
         }
     }
 }

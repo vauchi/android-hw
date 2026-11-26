@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.nio.ByteBuffer
+import java.util.Base64
 
 class NativeQrDecoderTest {
     private class Frame(
@@ -94,9 +95,25 @@ class NativeQrDecoderTest {
     }
 
     @Test
+    fun aValidSymbolWithDistractingInternalPatternsStillDecodes() {
+        // CC-09: preserve the exact payload from property seed -7795402863180649783.
+        val text =
+            String(
+                Base64.getDecoder().decode("L3Z0UUIgIlxHWkQ0c2kkdGRSWEU1PkpRNDVXeGlnIioicVIyYmxwYHl4J0BcMHEjdyE/bCY+RFdbbm9vJj1mKy9I"),
+                Charsets.UTF_8,
+            )
+
+        assertEquals(text, read(frame(text, padding = 7)))
+    }
+
+    @Test
     fun generatedUtf8PayloadsSurviveNativeFrameDecoding() =
         runBlocking<Unit> {
-            checkAll(100, Arb.string(1..128), Arb.element("é", "😀", "\u0000", "")) { generated, edge ->
+            checkAll(
+                100,
+                Arb.string(1..128),
+                Arb.element("é", "😀", "\u0000", ""),
+            ) { generated, edge ->
                 val text = edge + generated + edge
 
                 assertEquals(text, read(frame(text, padding = 7)))
