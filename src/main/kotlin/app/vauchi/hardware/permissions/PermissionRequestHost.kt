@@ -8,5 +8,6 @@ fun interface PermissionRequestHost {
     fun request(
         permissions: List<String>,
         onFinished: () -> Unit,
+        onUnavailable: () -> Unit,
     ): AutoCloseable
 }

@@ -37,7 +37,14 @@ class AndroidPermissionPort(
             onEvent(Event.HardwareUnavailable(transport))
             return true
         }
-        if (runtimeGranted(transport, permissions)) {
+        val granted =
+            try {
+                runtimeGranted(transport, permissions)
+            } catch (_: Exception) {
+                onEvent(Event.HardwareError("permission_request_failed", transport))
+                return true
+            }
+        if (granted) {
             onEvent(observed(transport, permissions))
             return true
         }
@@ -63,9 +70,11 @@ class AndroidPermissionPort(
         }
         try {
             val lease =
-                nativeHost.request(permissions.toList()) {
-                    finish(request, observed(transport, permissions))
-                }
+                nativeHost.request(
+                    permissions.toList(),
+                    { finish(request, observed(transport, permissions)) },
+                    { finish(request, Event.HardwareUnavailable(transport)) },
+                )
             val keep =
                 synchronized(guard) {
                     if (!closed && active === request) {
@@ -110,16 +119,19 @@ class AndroidPermissionPort(
     private fun observed(
         transport: String,
         permissions: List<String>,
-    ): Event {
-        val enabled =
-            transport != "notifications" ||
-                (application.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.areNotificationsEnabled() == true
-        return if (enabled && runtimeGranted(transport, permissions)) {
-            Event.PermissionGranted(transport)
-        } else {
-            Event.PermissionDenied(transport)
+    ): Event =
+        try {
+            val enabled =
+                transport != "notifications" ||
+                    (application.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.areNotificationsEnabled() == true
+            if (enabled && runtimeGranted(transport, permissions)) {
+                Event.PermissionGranted(transport)
+            } else {
+                Event.PermissionDenied(transport)
+            }
+        } catch (_: Exception) {
+            Event.HardwareError("permission_request_failed", transport)
         }
-    }
 
     private fun permissionsFor(transport: String): List<String>? =
         when (transport) {

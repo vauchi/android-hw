@@ -7,6 +7,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import app.vauchi.contract.Command
@@ -34,7 +35,7 @@ class AndroidPermissionPortTest {
     private var failLaunch = false
     private var answerInline = false
     private val host =
-        PermissionRequestHost { permissions, reply ->
+        PermissionRequestHost { permissions, reply, _ ->
             requested.add(permissions.toList())
             if (failLaunch) throw IllegalStateException("private native detail")
             finished = reply
@@ -186,6 +187,50 @@ class AndroidPermissionPortTest {
         assertTrue(request("microphone"))
         assertEquals(Event.PermissionDenied("microphone"), events.last())
         assertEquals(2, releases)
+    }
+
+    @Test
+    fun nativeHostLossReportsUnavailableAndDoesNotStrandThePromptSlot() {
+        var gone: (() -> Unit)? = null
+        val disappearing =
+            PermissionRequestHost { _, _, onUnavailable ->
+                gone = onUnavailable
+                AutoCloseable { releases++ }
+            }
+        AndroidPermissionPort(application, disappearing, events::add).use { hosted ->
+            assertTrue(hosted.execute(Command.RequestPermission("camera")))
+            gone!!()
+            gone!!()
+            assertEquals(listOf(Event.HardwareUnavailable("camera")), events)
+            assertEquals(1, releases)
+            assertTrue(hosted.execute(Command.RequestPermission("microphone")))
+        }
+        assertEquals(2, releases)
+    }
+
+    @Test
+    fun permissionQueryFailureOnAnAsyncAnswerIsSanitizedAndEndsTheRequest() {
+        var fail = false
+        val context =
+            object : ContextWrapper(application) {
+                override fun getApplicationContext(): Context = this
+
+                override fun checkPermission(
+                    permission: String,
+                    pid: Int,
+                    uid: Int,
+                ): Int {
+                    if (fail) throw IllegalStateException("private native detail")
+                    return super.checkPermission(permission, pid, uid)
+                }
+            }
+        AndroidPermissionPort(context, host, events::add).use { hosted ->
+            assertTrue(hosted.execute(Command.RequestPermission("camera")))
+            fail = true
+            finished!!()
+            assertEquals(listOf(Event.HardwareError("permission_request_failed", "camera")), events)
+            assertEquals(1, releases)
+        }
     }
 
     @Test
