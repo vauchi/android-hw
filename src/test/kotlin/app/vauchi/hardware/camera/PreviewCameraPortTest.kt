@@ -6,6 +6,7 @@ package app.vauchi.hardware.camera
 import app.vauchi.contract.CameraPurpose
 import app.vauchi.contract.Event
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class PreviewCameraPortTest {
@@ -18,6 +19,7 @@ class PreviewCameraPortTest {
 
     private class FakeBackend : PreviewCameraBackend<String> {
         val bound = mutableListOf<Bound>()
+        var failClose = false
 
         override fun open(
             request: CameraRequest,
@@ -26,7 +28,10 @@ class PreviewCameraPortTest {
         ): AutoCloseable {
             val binding = Bound(surface, emit)
             bound.add(binding)
-            return AutoCloseable { binding.closes++ }
+            return AutoCloseable {
+                binding.closes++
+                if (failClose) throw IllegalStateException("test cleanup failure")
+            }
         }
     }
 
@@ -108,5 +113,49 @@ class PreviewCameraPortTest {
         assertEquals(listOf<String?>(null), backend.bound.map { it.surface })
         capture.close()
         assertEquals(listOf(1), backend.bound.map { it.closes })
+    }
+
+    @Test
+    fun aFailedCaptureReplacementDoesNotRetainAnUnownedRequest() {
+        val backend = FakeBackend()
+        val port = PreviewCameraPort(backend)
+        val capture = port.open(request) { }
+        val preview = port.attachPreview("opaque-preview", "first-view")
+        backend.failClose = true
+
+        assertThrows(IllegalStateException::class.java) { port.open(request) { } }
+
+        backend.failClose = false
+        preview.close()
+        capture.close()
+        val recovery = port.attachPreview("opaque-preview", "recovery-view")
+        assertEquals(1, backend.bound.size)
+        val fresh = port.open(request) { }
+        assertEquals(listOf("first-view", "recovery-view"), backend.bound.map { it.surface })
+        fresh.close()
+        recovery.close()
+        assertEquals(listOf(1, 1), backend.bound.map { it.closes })
+    }
+
+    @Test
+    fun aFailedPreviewReplacementRestoresAnAttachmentItsOwnerCanRelease() {
+        val backend = FakeBackend()
+        val port = PreviewCameraPort(backend)
+        val preview = port.attachPreview("opaque-preview", "first-view")
+        val capture = port.open(request) { }
+        backend.failClose = true
+
+        assertThrows(IllegalStateException::class.java) { port.attachPreview("opaque-preview", "unowned-view") }
+
+        backend.failClose = false
+        preview.close()
+        capture.close()
+        val fresh = port.open(request) { }
+        assertEquals(1, backend.bound.size)
+        val recovery = port.attachPreview("opaque-preview", "recovery-view")
+        assertEquals(listOf("first-view", "recovery-view"), backend.bound.map { it.surface })
+        fresh.close()
+        recovery.close()
+        assertEquals(listOf(1, 1), backend.bound.map { it.closes })
     }
 }
