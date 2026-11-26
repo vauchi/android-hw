@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 import java.security.SecureRandom
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [30, 35])
 class AndroidUserPresenceKeystoreTest {
     private val alias = "vauchi_user_presence_key"
 

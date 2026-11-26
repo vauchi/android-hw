@@ -31,7 +31,7 @@ import org.robolectric.shadows.ShadowBiometricManager
 import java.security.Security
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 35])
+@Config(sdk = [26, 30, 35])
 class AndroidUserPresencePortTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val create = Command.CreateUserPresenceSecret(UserPresenceBinding.Biometry, "Core reason")
@@ -79,7 +79,7 @@ class AndroidUserPresencePortTest {
     }
 
     @Test
-    @Config(sdk = [35])
+    @Config(sdk = [30, 35])
     fun existingNativeSecretSurvivesARecreatedPortAndActivityReplacement() =
         runBlocking {
             enrollment(true)
@@ -114,7 +114,7 @@ class AndroidUserPresencePortTest {
         }
 
     @Test
-    @Config(sdk = [35])
+    @Config(sdk = [30, 35])
     fun unenrolledNativeHardwareReportsUnavailableWithoutStartingThePrompt() =
         runBlocking {
             enrollment(false)

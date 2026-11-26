@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import javax.crypto.Cipher
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [30, 35])
 class AndroidUserPresencePromptTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val device = DialogDevice()
