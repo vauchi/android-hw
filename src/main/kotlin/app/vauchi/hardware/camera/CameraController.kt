@@ -57,8 +57,12 @@ class CameraController(
                     }
 
                     is Command.SwitchCamera -> {
-                        useFront = command.useFront
-                        current?.request?.let { replace(it.copy(useFront = useFront)) } ?: Change(null, null)
+                        if (useFront == command.useFront) {
+                            Change(null, null)
+                        } else {
+                            useFront = command.useFront
+                            current?.request?.let { replace(it.copy(useFront = useFront)) } ?: Change(null, null)
+                        }
                     }
 
                     else -> {
