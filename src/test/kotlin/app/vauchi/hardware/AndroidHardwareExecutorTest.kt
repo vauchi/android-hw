@@ -25,7 +25,7 @@ import java.util.concurrent.Executor
 
 // Feature: contact_exchange.feature @exchange; security.feature @auth
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
+@Config(sdk = [26, 35])
 class AndroidHardwareExecutorTest {
     private val application = ApplicationProvider.getApplicationContext<Application>()
     private val main = shadowOf(Looper.getMainLooper())
