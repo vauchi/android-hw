@@ -18,6 +18,7 @@ class AndroidNetworkCostPort internal constructor(
     private val guard = Any()
     private var closed = false
     private var active: Watch? = null
+    private var generation = Any()
 
     fun currentCost(): NetworkCost =
         synchronized(guard) {
@@ -35,6 +36,7 @@ class AndroidNetworkCostPort internal constructor(
             if (active != null) return true
             val watch = Watch()
             active = watch
+            generation = watch
             val lease =
                 try {
                     platform.observe { cost ->
@@ -46,7 +48,7 @@ class AndroidNetworkCostPort internal constructor(
                     if (!closed && active === watch) {
                         active = null
                         onEvent(Event.HardwareError("network_cost_start_failed", "network_cost"))
-                        onEvent(Event.NetworkCostChanged(NetworkCost.Unknown))
+                        if (!closed && generation === watch) onEvent(Event.NetworkCostChanged(NetworkCost.Unknown))
                     }
                     return false
                 }
@@ -73,6 +75,7 @@ class AndroidNetworkCostPort internal constructor(
         synchronized(guard) {
             val previous = active
             active = null
+            generation = Any()
             release(previous?.lease, report = true)
         }
     }
@@ -83,6 +86,7 @@ class AndroidNetworkCostPort internal constructor(
             closed = true
             val previous = active
             active = null
+            generation = Any()
             release(previous?.lease, report = false)
         }
     }

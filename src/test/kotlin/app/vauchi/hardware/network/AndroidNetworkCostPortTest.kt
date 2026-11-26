@@ -192,4 +192,37 @@ class AndroidNetworkCostPortTest {
             events,
         )
     }
+
+    @Test
+    fun closingFromARegistrationErrorPreventsFurtherEventDelivery() {
+        device.observeFailure = SecurityException("private/path secret")
+        lateinit var monitor: AndroidNetworkCostPort
+        monitor =
+            AndroidNetworkCostPort(device) { event ->
+                events.add(event)
+                monitor.close()
+            }
+        assertEquals(false, monitor.start())
+        assertEquals(listOf(Event.HardwareError("network_cost_start_failed", "network_cost")), events)
+    }
+
+    @Test
+    fun aReentrantRestartFromAnErrorCannotBeOverwrittenByTheFailedAttempt() {
+        device.cost = NetworkCost.Unmetered
+        device.observeFailure = SecurityException("private/path secret")
+        lateinit var monitor: AndroidNetworkCostPort
+        monitor =
+            AndroidNetworkCostPort(device) { event ->
+                events.add(event)
+                if (event is Event.HardwareError) {
+                    device.observeFailure = null
+                    assertEquals(true, monitor.start())
+                }
+            }
+        assertEquals(false, monitor.start())
+        assertEquals(listOf(Event.HardwareError("network_cost_start_failed", "network_cost"), cost(NetworkCost.Unmetered)), events)
+        assertEquals(1, device.subscriptions)
+        monitor.close()
+        assertEquals(0, device.subscriptions)
+    }
 }
