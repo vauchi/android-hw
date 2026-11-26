@@ -6,7 +6,10 @@ package app.vauchi.hardware
 import android.app.NotificationChannel
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.vauchi.contract.Command
 import app.vauchi.contract.Event
 import app.vauchi.hardware.audio.AndroidAudioPort
@@ -49,6 +52,11 @@ class AndroidHardwareExecutor(
     private val guard = Any()
     private val main = ContextCompat.getMainExecutor(context.applicationContext)
     private var closed = false
+    private var boundLifecycle: Lifecycle? = null
+    private val lifecycleObserver =
+        LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY) close()
+        }
     private val camera = CameraController(cameraPort, ::deliver)
     private val wakeup = AndroidWakeupPort(::deliver)
     private val motion = AndroidMotionPort(context, ::deliver)
@@ -70,6 +78,31 @@ class AndroidHardwareExecutor(
         }
 
     fun readRestorableState(): String? = synchronized(guard) { if (closed) null else state.read() }
+
+    /**
+     * Bind on Android's main thread. Destruction closes this owner; foreground
+     * policy remains with Core and the native ports. A different live host or
+     * a closed owner refuses attachment; binding the same host is idempotent.
+     */
+    fun bindToLifecycle(lifecycle: Lifecycle): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "Lifecycle binding requires main thread" }
+        synchronized(guard) {
+            if (closed) return false
+            if (boundLifecycle != null) return boundLifecycle === lifecycle
+            boundLifecycle = lifecycle
+        }
+        try {
+            if (lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                close()
+                return false
+            }
+            lifecycle.addObserver(lifecycleObserver)
+            return synchronized(guard) { !closed }
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
+    }
 
     fun reportCapabilities(): Boolean {
         if (synchronized(guard) { closed }) return false
@@ -146,6 +179,8 @@ class AndroidHardwareExecutor(
         prompt?.cancel()
         // Native callbacks can hold adapter locks; cleanup returns to the Android owner.
         main.execute {
+            val lifecycle = synchronized(guard) { boundLifecycle.also { boundLifecycle = null } }
+            release(AutoCloseable { lifecycle?.removeObserver(lifecycleObserver) })
             listOfNotNull(location, networkCost, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
         }
     }
