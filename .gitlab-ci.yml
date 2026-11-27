@@ -60,7 +60,7 @@ test:hardware:
   extends: [.android-library-job, .timeout-standard]
   stage: test
   script:
-    - ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
+    - ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease assembleDebugAndroidTest
     - ./gradlew --no-daemon --no-configuration-cache publishReleasePublicationToLocalRepository
     - bash publication-test/release-guards.sh
     - ./gradlew --no-daemon --no-configuration-cache -p publication-test compileDebugKotlin verifyPublishedDependencies
@@ -72,6 +72,7 @@ test:hardware:
       junit: build/test-results/**/TEST-*.xml
     paths:
       - build/outputs/aar/
+      - build/outputs/apk/androidTest/
       - build/reports/tests/
       - build/reports/lint-results-debug.*
       - build/maven-repository/
