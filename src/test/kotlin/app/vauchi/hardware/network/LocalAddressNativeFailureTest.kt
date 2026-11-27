@@ -148,6 +148,24 @@ class LocalAddressNativeFailureTest {
     }
 
     @Test
+    fun explicitClosureFromFailedCleanupErrorFencesThePendingUnknownObservation() {
+        lateinit var owner: AndroidLocalAddressPort
+        owner =
+            port { event ->
+                events.add(event)
+                if (event is Event.HardwareError) owner.close()
+            }
+        native.registrationFailure = SecurityException("secret register path")
+        native.unregistrationFailure = SecurityException("secret unregister path")
+        assertEquals(false, owner.start())
+        val callback = native.networkCallbacks.single()
+        callback.onAvailable(wifi)
+        callback.onLinkPropertiesChanged(wifi, localAddressLinks("192.168.4.5/24"))
+        assertEquals(listOf(Event.HardwareError("local_address_start_failed", "local_address")), events)
+        assertEquals(false, owner.start())
+    }
+
+    @Test
     fun anErrorCallbackCanRestartWithoutAnOldFailureClearingTheNewAddress() {
         lateinit var owner: AndroidLocalAddressPort
         owner =

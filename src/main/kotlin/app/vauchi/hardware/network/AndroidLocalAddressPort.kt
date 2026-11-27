@@ -68,10 +68,10 @@ class AndroidLocalAddressPort internal constructor(
 
     override fun close() {
         synchronized(guard) {
-            if (closed) return
             closed = true
             val previous = active
             active = null
+            // Explicit close also fences fallback delivery after failed native cleanup (#773).
             generation = Any()
             release(previous?.lease, report = false)
         }
