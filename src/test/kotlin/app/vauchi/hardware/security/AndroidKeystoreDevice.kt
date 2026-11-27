@@ -8,6 +8,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyStore
 import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
@@ -55,6 +56,11 @@ object AndroidKeystoreDevice {
     }
 
     class Store : KeyStoreSpi() {
+        override fun engineGetEntry(
+            alias: String,
+            protParam: KeyStore.ProtectionParameter?,
+        ): KeyStore.Entry? = engineGetKey(alias, null)?.let { KeyStore.SecretKeyEntry(it as SecretKey) }
+
         override fun engineGetKey(
             alias: String,
             password: CharArray?,
