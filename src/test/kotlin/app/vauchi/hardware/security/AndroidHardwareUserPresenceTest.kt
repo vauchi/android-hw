@@ -69,13 +69,17 @@ class AndroidHardwareUserPresenceTest {
         AndroidKeystoreDevice.uninstall()
     }
 
-    private fun owner(configured: Boolean = true): AndroidHardwareExecutor {
+    private fun owner(
+        configured: Boolean = true,
+        unlock: AndroidBiometricUnlockPort? = null,
+    ): AndroidHardwareExecutor {
         val native = if (configured) AndroidUserPresencePort(application, { activity.get() }) { prompt } else null
         return AndroidHardwareExecutor(
             application,
             CameraPort { _, _ -> AutoCloseable {} },
             Executor(Runnable::run),
             userPresence = native,
+            biometricUnlock = unlock,
             onEvent = events::add,
         ).also(owners::add)
     }
@@ -172,6 +176,55 @@ class AndroidHardwareUserPresenceTest {
             assertTrue(owner().executeAsync(Command.ScheduleWakeup(0u, 0u, 0u, 0u, 0u)))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf(Event.WakeupFired), events)
+        }
+
+    @Test
+    fun aPendingSecretOperationRefusesStorageUnlockWithoutAnotherPrompt() =
+        runBlocking {
+            prompt.next = { suspendCancellableCoroutine { } }
+            val device = UnlockDialogDevice()
+            val unlock =
+                AndroidBiometricUnlockPort(
+                    { activity.get() },
+                    "Unlock",
+                    "Try again.",
+                    null,
+                    { _, _ -> androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS },
+                    device::create,
+                )
+            val executor = owner(unlock = unlock)
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { executor.executeAsync(create) }
+            assertFalse(executor.executeAsync(Command.RequestBiometricUnlock))
+            assertEquals(0, device.infos.size)
+            assertEquals(listOf(create.prompt), prompt.reasons)
+            pending.cancel()
+            withTimeout(2_000) { pending.join() }
+            assertTrue(executor.executeAsync(Command.RequestBiometricUnlock))
+            assertEquals(listOf(Event.BiometricUnlockSucceeded), events)
+        }
+
+    @Test
+    fun aPendingUnlockRefusesSecretAcquisitionBeforeCreatingAKey() =
+        runBlocking {
+            val device = UnlockDialogDevice().also { it.next = {} }
+            val unlock =
+                AndroidBiometricUnlockPort(
+                    { activity.get() },
+                    "Unlock",
+                    "Try again.",
+                    null,
+                    { _, _ -> androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS },
+                    device::create,
+                )
+            val executor = owner(unlock = unlock)
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { executor.executeAsync(Command.RequestBiometricUnlock) }
+            assertFalse(executor.executeAsync(create))
+            assertEquals(emptyList<String>(), prompt.reasons)
+            assertEquals(emptySet<String>(), AndroidKeystoreDevice.aliases())
+            pending.cancel()
+            withTimeout(2_000) { pending.join() }
+            assertEquals(emptyList<Event>(), events)
+            assertEquals(1, device.cancels)
         }
 
     @Test

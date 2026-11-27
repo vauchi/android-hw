@@ -22,6 +22,7 @@ import app.vauchi.hardware.network.AndroidNetworkCostPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
 import app.vauchi.hardware.notifications.AndroidNotificationPort
+import app.vauchi.hardware.security.AndroidBiometricUnlockPort
 import app.vauchi.hardware.security.AndroidUserPresencePort
 import app.vauchi.hardware.storage.AndroidRestorableStatePort
 import app.vauchi.hardware.wakeup.AndroidWakeupPort
@@ -47,6 +48,7 @@ class AndroidHardwareExecutor(
     notificationIntent: Intent? = null,
     notificationChannels: List<NotificationChannel> = emptyList(),
     notificationChannelBindings: Map<String, String> = emptyMap(),
+    private val biometricUnlock: AndroidBiometricUnlockPort? = null,
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -119,7 +121,11 @@ class AndroidHardwareExecutor(
     suspend fun executeAsync(command: Command): Boolean {
         val caller = currentCoroutineContext()
         caller.ensureActive()
-        if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret) return execute(command)
+        if (command !is Command.CreateUserPresenceSecret && command !is Command.RevealUserPresenceSecret &&
+            command != Command.RequestBiometricUnlock
+        ) {
+            return execute(command)
+        }
         val operation = Job(caller[Job])
         val admitted =
             synchronized(guard) {
@@ -136,9 +142,19 @@ class AndroidHardwareExecutor(
         }
         try {
             withContext(operation) {
-                val event = userPresence?.execute(command) ?: Event.HardwareUnavailable("user_presence")
+                val event =
+                    when (command) {
+                        Command.RequestBiometricUnlock -> {
+                            val port = biometricUnlock
+                            if (port == null) Event.HardwareUnavailable("biometric") else port.unlock()
+                        }
+
+                        else -> {
+                            userPresence?.execute(command) ?: Event.HardwareUnavailable("user_presence")
+                        }
+                    }
                 currentCoroutineContext().ensureActive()
-                deliver(event)
+                if (event != null) deliver(event)
             }
             return true
         } finally {
