@@ -91,8 +91,10 @@ internal class AndroidLocalAddressPlatform(
             }
             try {
                 service.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {
+            } catch (_: IllegalArgumentException) {
                 // Failed registration may not have installed a callback (#773).
+            } catch (_: Exception) {
+                throw LocalAddressCleanupFailed()
             }
             throw failure
         }

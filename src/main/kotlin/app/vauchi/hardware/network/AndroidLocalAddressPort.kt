@@ -38,11 +38,12 @@ class AndroidLocalAddressPort internal constructor(
                             if (!closed && active === watch) publish(watch, address)
                         }
                     }
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
                     if (!closed && active === watch) {
                         active = null
+                        if (failure is LocalAddressCleanupFailed) closed = true
                         onEvent(Event.HardwareError("local_address_start_failed", "local_address"))
-                        if (!closed && generation === watch) onEvent(Event.LocalNetworkAddressChanged(null))
+                        if (generation === watch) onEvent(Event.LocalNetworkAddressChanged(null))
                     }
                     return false
                 }

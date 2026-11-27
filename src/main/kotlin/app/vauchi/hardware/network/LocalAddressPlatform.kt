@@ -6,3 +6,5 @@ package app.vauchi.hardware.network
 internal fun interface LocalAddressPlatform {
     fun observe(onAddress: (String?) -> Unit): AutoCloseable
 }
+
+internal class LocalAddressCleanupFailed : RuntimeException()
