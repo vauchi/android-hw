@@ -10,7 +10,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 
-/** Native storage behind Core's callback adapter; key names and bytes remain opaque. */
+/** Native storage behind Core's callback adapter; whole operations share the app process's alias guard. */
 class AndroidKeychainStorage internal constructor(
     private val files: KeychainFiles,
     private val wrappingKey: StorageWrappingKey,
@@ -28,7 +28,6 @@ class AndroidKeychainStorage internal constructor(
         frameLimit(maximumKeyBytes)
     }
 
-    @Synchronized
     fun saveKey(
         name: String,
         key: ByteArray,
@@ -48,7 +47,6 @@ class AndroidKeychainStorage internal constructor(
             }
         }
 
-    @Synchronized
     fun loadKey(name: String): ByteArray? =
         nativeKeychainOperation {
             files.validate(name)
@@ -65,7 +63,6 @@ class AndroidKeychainStorage internal constructor(
             cipher.doFinal(data, 12, data.size - 12)
         }
 
-    @Synchronized
     fun deleteKey(name: String): Unit =
         nativeKeychainOperation {
             files.validate(name)
@@ -90,17 +87,22 @@ internal fun frameLimit(maximumKeyBytes: Int): Int {
     return maximumKeyBytes + 28
 }
 
-internal inline fun <T> nativeKeychainOperation(action: () -> T): T =
-    try {
-        action()
-    } catch (failure: KeychainFailure) {
-        throw failure
-    } catch (_: UserNotAuthenticatedException) {
-        throw KeychainFailure.AuthenticationRequired()
-    } catch (_: KeyPermanentlyInvalidatedException) {
-        throw KeychainFailure.KeyInvalidated()
-    } catch (_: AEADBadTagException) {
-        throw KeychainFailure.KeyInvalidated()
-    } catch (_: Exception) {
-        throw KeychainFailure.OperationFailed()
+// Shared aliases require one guard per process so deletion cannot overtake a staged save (#773).
+private val keychainGuard = Any()
+
+internal fun <T> nativeKeychainOperation(action: () -> T): T =
+    synchronized(keychainGuard) {
+        try {
+            action()
+        } catch (failure: KeychainFailure) {
+            throw failure
+        } catch (_: UserNotAuthenticatedException) {
+            throw KeychainFailure.AuthenticationRequired()
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            throw KeychainFailure.KeyInvalidated()
+        } catch (_: AEADBadTagException) {
+            throw KeychainFailure.KeyInvalidated()
+        } catch (_: Exception) {
+            throw KeychainFailure.OperationFailed()
+        }
     }

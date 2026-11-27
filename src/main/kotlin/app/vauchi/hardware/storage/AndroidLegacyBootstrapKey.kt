@@ -27,7 +27,6 @@ class AndroidLegacyBootstrapKey internal constructor(
         require(maximumEncodedCharacters > 0) { "Invalid legacy key budget" }
     }
 
-    @Synchronized
     override fun load(): ByteArray? =
         nativeKeychainOperation {
             val blob = prefs.getString(PREFERENCE, null) ?: return@nativeKeychainOperation null
@@ -40,23 +39,23 @@ class AndroidLegacyBootstrapKey internal constructor(
             cipher.doFinal(data, 12, data.size - 12)
         }
 
-    @Synchronized
-    override fun delete() {
-        var failure: KeychainFailure? = null
-        try {
-            nativeKeychainOperation {
-                if (!prefs.edit().remove(PREFERENCE).commit()) throw KeychainFailure.OperationFailed()
+    override fun delete(): Unit =
+        nativeKeychainOperation {
+            var failure: KeychainFailure? = null
+            try {
+                nativeKeychainOperation {
+                    if (!prefs.edit().remove(PREFERENCE).commit()) throw KeychainFailure.OperationFailed()
+                }
+            } catch (error: KeychainFailure) {
+                failure = error
             }
-        } catch (error: KeychainFailure) {
-            failure = error
+            try {
+                nativeKeychainOperation(deleteKey)
+            } catch (error: KeychainFailure) {
+                if (failure == null) failure = error
+            }
+            failure?.let { throw it }
         }
-        try {
-            nativeKeychainOperation(deleteKey)
-        } catch (error: KeychainFailure) {
-            if (failure == null) failure = error
-        }
-        failure?.let { throw it }
-    }
 
     private companion object {
         const val PREFERENCE = "encrypted_storage_key"
