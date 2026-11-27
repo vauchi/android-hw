@@ -164,6 +164,7 @@ class AndroidHardwareBiometricUnlockTest {
             withTimeout(2_000) { pending.join() }
             assertTrue(pending.isCancelled)
             assertEquals(1, device.cancels)
+            assertEquals(listOf(true), device.cancellationOnMain)
             assertEquals(emptyList<Event>(), events)
         }
 

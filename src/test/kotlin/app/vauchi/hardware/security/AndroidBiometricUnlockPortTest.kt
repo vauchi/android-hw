@@ -198,6 +198,7 @@ internal class UnlockDialogDevice {
     val probes = mutableListOf<Int>()
     var available = BiometricManager.BIOMETRIC_SUCCESS
     var cancels = 0
+    val cancellationOnMain = mutableListOf<Boolean>()
     var onCreate: () -> Unit = {}
     var cancelFailure: Exception? = null
     var next: (BiometricPrompt.AuthenticationCallback) -> Unit = { it.onAuthenticationSucceeded(presenceAuthenticationResult(null)) }
@@ -215,6 +216,7 @@ internal class UnlockDialogDevice {
             }
 
             override fun cancel() {
+                cancellationOnMain += Looper.myLooper() == Looper.getMainLooper()
                 cancels++
                 cancelFailure?.let { throw it }
             }
