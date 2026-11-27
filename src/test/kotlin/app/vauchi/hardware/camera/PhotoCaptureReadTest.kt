@@ -153,4 +153,19 @@ class PhotoCaptureReadTest {
         assertEquals(emptyList<List<Byte>?>(), results)
         assertEquals(emptyList<String>(), File(activity.cacheDir, "vauchi-camera").list()!!.toList())
     }
+
+    @Test
+    fun aRejectedReadReleasesItsOutputAndReportsAFixedFailure() {
+        io.shutdown()
+        var opened = false
+        capture {
+            opened = true
+            ByteArrayInputStream(byteArrayOf(1))
+        }
+        assertFalse(opened)
+        assertEquals(listOf(Event.HardwareError("camera_photo_read_failed", "camera")), failures)
+        assertEquals(emptyList<List<Byte>?>(), results)
+        assertTrue(proxy!!.isFinishing)
+        assertEquals(emptyList<String>(), File(activity.cacheDir, "vauchi-camera").list()!!.toList())
+    }
 }
