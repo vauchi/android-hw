@@ -16,7 +16,7 @@ import androidx.lifecycle.LifecycleOwner
 import app.vauchi.contract.Event
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
@@ -29,6 +29,7 @@ internal class NativePhotoCapture(
     val uri: Uri,
     private val maximumBytes: Int,
     private val io: ExecutorService,
+    private val openInput: (File) -> InputStream,
     private var onResult: ((ByteArray?) -> Unit)?,
     private var onFailure: ((Event) -> Unit)?,
     private var onClosed: ((NativePhotoCapture) -> Unit)?,
@@ -38,7 +39,7 @@ internal class NativePhotoCapture(
     private val context = owner!!.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean(false)
-    private val input = AtomicReference<FileInputStream?>(null)
+    private val input = AtomicReference<InputStream?>(null)
     private var proxy: PhotoCaptureActivity? = null
     private var reading = false
     private var future: Future<*>? = null
@@ -83,7 +84,7 @@ internal class NativePhotoCapture(
 
     private fun readOutput(): ByteArray {
         if (output.length() > maximumBytes) throw PhotoReadFailure("camera_photo_too_large")
-        return FileInputStream(output).use { stream ->
+        return openInput(output).use { stream ->
             input.set(stream)
             try {
                 val buffer = ByteArray(minOf(8192, maximumBytes + 1))

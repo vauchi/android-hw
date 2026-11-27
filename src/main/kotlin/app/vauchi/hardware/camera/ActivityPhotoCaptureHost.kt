@@ -11,6 +11,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import app.vauchi.contract.Event
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -21,6 +23,7 @@ class ActivityPhotoCaptureHost internal constructor(
     private val activity: () -> ComponentActivity?,
     private val maximumBytes: Int,
     private val io: ExecutorService,
+    private val openInput: (File) -> InputStream = ::FileInputStream,
 ) : PhotoCaptureHost,
     AutoCloseable {
     constructor(activity: () -> ComponentActivity?, maximumBytes: Int) : this(
@@ -58,7 +61,7 @@ class ActivityPhotoCaptureHost internal constructor(
                 val file = File.createTempFile("capture-", ".tmp", directory)
                 output = file
                 val uri = FileProvider.getUriForFile(owner, "${owner.packageName}.vauchi.hardware.photos", file)
-                NativePhotoCapture(owner, file, uri, maximumBytes, io, onResult, onFailure) {
+                NativePhotoCapture(owner, file, uri, maximumBytes, io, openInput, onResult, onFailure) {
                     if (active === it) active = null
                 }
             } catch (_: Exception) {
