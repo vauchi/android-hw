@@ -22,6 +22,18 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application>
+        <activity
+            android:name="app.vauchi.hardware.camera.PhotoCaptureActivity"
+            android:exported="false" />
+        <provider
+            android:name="app.vauchi.hardware.camera.PhotoFileProvider"
+            android:authorities="${applicationId}.vauchi.hardware.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/vauchi_photo_paths" />
+        </provider>
         <service
             android:name="app.vauchi.hardware.nfc.NfcHceService"
             android:exported="true"
