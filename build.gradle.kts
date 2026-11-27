@@ -4,6 +4,7 @@
 plugins {
     id("com.android.library") version "9.2.0"
     id("org.jetbrains.kotlin.android") version "2.2.10"
+    `maven-publish`
 }
 
 group = "app.vauchi"
@@ -19,6 +20,9 @@ android {
     compileSdk = 36
     defaultConfig { minSdk = 26 }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -45,4 +49,74 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("org.ow2.asm:asm:9.10.1")
     testImplementation("androidx.test:core:1.6.1")
+}
+
+val releaseVersion = version.toString()
+val releaseTag = providers.environmentVariable("CI_COMMIT_TAG").orElse("").get()
+val releaseProject = providers.environmentVariable("CI_PROJECT_PATH").orElse("").get()
+val releaseProjectId = providers.environmentVariable("CI_PROJECT_ID").orElse("").get()
+val releaseTokenPresent = providers.environmentVariable("CI_JOB_TOKEN").orElse("").get().isNotBlank()
+
+val verifyMavenRelease by tasks.registering {
+    inputs.properties(mapOf(
+        "version" to releaseVersion,
+        "tag" to releaseTag,
+        "project" to releaseProject,
+        "projectId" to releaseProjectId,
+        "tokenPresent" to releaseTokenPresent,
+    ))
+    doLast {
+        require(releaseVersion.matches(Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"""))) {
+            "Maven releases require a stable semantic version"
+        }
+        require(releaseTag == "v$releaseVersion") { "Release tag must match v$releaseVersion" }
+        require(releaseProject == "vauchi/android-hw") { "Publish only from vauchi/android-hw" }
+        require(releaseProjectId.matches(Regex("[1-9][0-9]*"))) { "A GitLab project ID is required" }
+        require(releaseTokenPresent) { "A CI job token is required" }
+    }
+}
+
+publishing {
+    repositories {
+        maven {
+            name = "Local"
+            url = file(providers.gradleProperty("vauchiPublicationDir").orElse(
+                layout.buildDirectory.dir("maven-repository").map { it.asFile.absolutePath },
+            ).get()).toURI()
+        }
+        maven {
+            name = "GitLab"
+            url = uri("https://gitlab.com/api/v4/projects/${releaseProjectId.ifEmpty { "0" }}/packages/maven")
+            credentials(HttpHeaderCredentials::class) {
+                name = "Job-Token"
+                value = providers.environmentVariable("CI_JOB_TOKEN").orNull
+            }
+            authentication { create<HttpHeaderAuthentication>("header") }
+        }
+    }
+    publications {
+        register<MavenPublication>("release") {
+            artifactId = "android-hw"
+            pom {
+                name.set("Vauchi Android hardware")
+                description.set("Android hardware adapters for Vauchi's command/event contract")
+                url.set("https://gitlab.com/vauchi/android-hw")
+                licenses {
+                    license {
+                        name.set("GPL-3.0-or-later")
+                        url.set("https://www.gnu.org/licenses/gpl-3.0.html")
+                    }
+                }
+                scm {
+                    connection.set("scm:git:https://gitlab.com/vauchi/android-hw.git")
+                    url.set("https://gitlab.com/vauchi/android-hw")
+                }
+            }
+            afterEvaluate { from(components["release"]) }
+        }
+    }
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    if (name.endsWith("ToGitLabRepository")) dependsOn(verifyMavenRelease)
 }

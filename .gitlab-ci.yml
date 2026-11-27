@@ -41,6 +41,7 @@ variables:
 stages:
   - lint
   - test
+  - publish
 
 test:hardware:
   # vci02-ok: .timeout-standard defines only timeout, with no setup to retain.
@@ -52,12 +53,16 @@ test:hardware:
     key:
       files:
         - gradle.lockfile
-        - gradle/wrapper/gradle-wrapper.properties
+        - publication-test/gradle.lockfile
     paths:
       - .gradle/caches/
       - .gradle/wrapper/
   script:
     - ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
+    - ./gradlew --no-daemon --no-configuration-cache publishReleasePublicationToLocalRepository
+    - bash publication-test/release-guards.sh
+    - ./gradlew --no-daemon --no-configuration-cache -p publication-test compileDebugKotlin verifyPublishedDependencies
+    - ./gradlew --no-daemon --no-configuration-cache -p publication-test compileDebugKotlin verifyPublishedDependencies -PvauchiPomOnly=true --rerun-tasks
   artifacts:
     when: always
     expire_in: 1 week
@@ -67,10 +72,27 @@ test:hardware:
       - build/outputs/aar/
       - build/reports/tests/
       - build/reports/lint-results-debug.*
+      - build/maven-repository/
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
+
+publish:maven:
+  # vci02-ok: .timeout-standard defines only timeout, with no setup to retain.
+  extends: .timeout-standard
+  stage: publish
+  interruptible: false
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/cimg/android:2025.01
+  tags: [docker, self-hosted]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - git fetch origin "$CI_DEFAULT_BRANCH"
+    - git merge-base --is-ancestor "$CI_COMMIT_SHA" "origin/$CI_DEFAULT_BRANCH"
+    - ./gradlew --no-daemon --no-configuration-cache publishReleasePublicationToGitLabRepository
+  rules:
+    - if: $CI_PROJECT_PATH == "vauchi/android-hw" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
 
 github-mirror:
   extends: .github-mirror

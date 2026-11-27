@@ -14,7 +14,7 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Git and editor config files
 [[annotations]]
-path = [".gitignore", "**/.gitignore", "**/.gitkeep", ".gitattributes", "gradle.lockfile"]
+path = [".gitignore", "**/.gitignore", "**/.gitkeep", ".gitattributes", "gradle.lockfile", "**/gradle.lockfile"]
 SPDX-FileCopyrightText = "2026 Mattia Egloff <mattia.egloff@pm.me>"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 

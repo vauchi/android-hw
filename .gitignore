@@ -1,6 +1,9 @@
 .gradle/
 .kotlin/
 build/
+publication-test/.gradle/
+publication-test/.kotlin/
+publication-test/build/
 local.properties
 .idea/
 *.iml
