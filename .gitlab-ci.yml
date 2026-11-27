@@ -55,6 +55,20 @@ stages:
       - .gradle/caches/
       - .gradle/wrapper/
 
+lint:hardware-boundary:
+  # vci02-ok: .timeout-standard defines only timeout, with no setup to retain.
+  extends: .timeout-standard
+  image: python:3.13-alpine
+  tags: [docker, self-hosted]
+  stage: lint
+  script:
+    - python3 scripts/tests/check-boundary.test.py
+    - python3 scripts/check-boundary.py .
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
 test:hardware:
   # vci02-ok: parents provide runner/cache/timeout only, with no setup to retain.
   extends: [.android-library-job, .timeout-standard]

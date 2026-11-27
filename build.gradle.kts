@@ -64,6 +64,42 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
+val verifyHardwareDependencies by tasks.registering {
+    group = "verification"
+    description = "Reject Compose, Core and app artifacts in production hardware variants"
+    doLast {
+        val forbidden = sortedSetOf<String>()
+        val names = listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath")
+        for (name in names) {
+            val configuration = configurations.getByName(name)
+            val root = configuration.incoming.resolutionResult.rootComponent.get().id
+            for (component in configuration.incoming.resolutionResult.allComponents) {
+                when (val id = component.id) {
+                    is org.gradle.api.artifacts.component.ModuleComponentIdentifier -> {
+                        val compose = id.group.split('.').contains("compose")
+                        val vauchi = id.group == "app.vauchi" || id.group.startsWith("app.vauchi.")
+                        val application = vauchi && !(id.group == "app.vauchi" && id.module == "contract")
+                        if (compose || application) forbidden.add("$name: ${id.displayName}")
+                    }
+                    is org.gradle.api.artifacts.component.ProjectComponentIdentifier -> {
+                        if (id != root) forbidden.add("$name: ${id.displayName}")
+                    }
+                }
+            }
+            check(forbidden.isEmpty()) { "Forbidden hardware dependencies:\n${forbidden.joinToString("\n")}" }
+            for (artifact in configuration.incoming.artifacts.artifacts) {
+                if (artifact.id.componentIdentifier !is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                    forbidden.add("$name: ${artifact.id.displayName}")
+                }
+            }
+        }
+        check(forbidden.isEmpty()) { "Forbidden hardware dependencies:\n${forbidden.joinToString("\n")}" }
+        logger.lifecycle("Hardware dependency boundary checked: debug/release compile/runtime")
+    }
+}
+
+tasks.named("preBuild") { dependsOn(verifyHardwareDependencies) }
+
 val releaseVersion = version.toString()
 val releaseTag = providers.environmentVariable("CI_COMMIT_TAG").orElse("").get()
 val releaseProject = providers.environmentVariable("CI_PROJECT_PATH").orElse("").get()
