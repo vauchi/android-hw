@@ -23,7 +23,16 @@ android {
         testApplicationId = "app.vauchi.hardware.probe"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // CI's shared address receives Maven Central HTTP 429 (private#773).
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
+        }
+    }
     publishing {
         singleVariant("release") { withSourcesJar() }
     }
