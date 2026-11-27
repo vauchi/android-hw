@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -19,6 +20,7 @@ internal class NativeKeychainFiles(
     private val maximumFrameBytes: Int,
     private val commit: (File, File) -> Unit = ::atomicReplace,
     private val openInput: (File) -> InputStream = ::openKeyFile,
+    private val openWipe: (File) -> OutputStream = ::openKeyWipe,
 ) : KeychainFiles {
     private val root = context.filesDir
     private val directory = File(root, "keychain")
@@ -80,7 +82,7 @@ internal class NativeKeychainFiles(
         try {
             val length = file.length()
             if (length <= maximumFrameBytes) {
-                Files.newOutputStream(file.toPath(), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).use { output ->
+                openWipe(file).use { output ->
                     val zeros = ByteArray(minOf(8192, maximumFrameBytes))
                     var remaining = length
                     while (remaining > 0) {
@@ -123,3 +125,6 @@ private fun atomicReplace(
 }
 
 private fun openKeyFile(file: File): InputStream = Files.newInputStream(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)
+
+private fun openKeyWipe(file: File): OutputStream =
+    Files.newOutputStream(file.toPath(), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
