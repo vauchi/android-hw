@@ -16,7 +16,10 @@ import app.vauchi.contract.Event
 import java.util.concurrent.atomic.AtomicBoolean
 
 fun interface PhotoCaptureHost {
-    fun capture(onResult: (ByteArray?) -> Unit): AutoCloseable
+    fun capture(
+        onResult: (ByteArray?) -> Unit,
+        onFailure: (Event) -> Unit,
+    ): AutoCloseable
 }
 
 class AndroidCameraBackend(
@@ -47,14 +50,27 @@ class AndroidCameraBackend(
                     when (request.purpose) {
                         CameraPurpose.Photo -> {
                             session.own(
-                                photos.capture { bytes ->
-                                    if (!session.closed.get()) {
-                                        val event =
-                                            bytes?.let { Event.ImageReceived(ContractBytes.copyOf(it)) }
-                                                ?: Event.ImagePickCancelled
+                                photos.capture(
+                                    onResult = { bytes ->
+                                        if (!session.closed.get()) {
+                                            val event =
+                                                bytes?.let { Event.ImageReceived(ContractBytes.copyOf(it)) }
+                                                    ?: Event.ImagePickCancelled
+                                            main.execute { session.finish(event) }
+                                        }
+                                    },
+                                    onFailure = { failure ->
+                                        val valid =
+                                            when (failure) {
+                                                is Event.PermissionDenied -> failure.transport == "camera"
+                                                is Event.HardwareUnavailable -> failure.transport == "camera"
+                                                is Event.HardwareError -> failure.transport == "camera"
+                                                else -> false
+                                            }
+                                        val event = if (valid) failure else Event.HardwareError("camera_photo_result_invalid", "camera")
                                         main.execute { session.finish(event) }
-                                    }
-                                },
+                                    },
+                                ),
                             )
                         }
 

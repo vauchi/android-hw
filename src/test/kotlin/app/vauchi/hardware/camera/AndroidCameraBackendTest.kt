@@ -34,13 +34,15 @@ class AndroidCameraBackendTest {
     private val host = Host()
     private val events = mutableListOf<Event>()
     private var photoResult: ((ByteArray?) -> Unit)? = null
+    private var photoFailure: ((Event) -> Unit)? = null
     private var photoCloses = 0
     private val backend =
         AndroidCameraBackend(
             context,
             { host },
-            PhotoCaptureHost { callback ->
+            PhotoCaptureHost { callback, failure ->
                 photoResult = callback
+                photoFailure = failure
                 AutoCloseable { photoCloses++ }
             },
             events::add,
@@ -108,13 +110,43 @@ class AndroidCameraBackendTest {
     }
 
     @Test
+    fun aNativePhotoFailureIsTerminalAndFencesLateResults() {
+        shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
+        val lease = backend.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
+        settle()
+        photoFailure!!.invoke(Event.HardwareError("camera_photo_read_failed", "camera"))
+        settle()
+        photoResult!!.invoke(byteArrayOf(1, 2, 3))
+        photoFailure!!.invoke(Event.PermissionDenied("camera"))
+        lease.close()
+        settle()
+
+        assertEquals(listOf(Event.HardwareError("camera_photo_read_failed", "camera")), events)
+        assertEquals(1, photoCloses)
+    }
+
+    @Test
+    fun thePhotoFailureChannelCannotInjectUnrelatedEvents() {
+        shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
+        val lease = backend.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
+        settle()
+        photoFailure!!.invoke(Event.QrScanned("private-payload"))
+        settle()
+        lease.close()
+        settle()
+
+        assertEquals(listOf(Event.HardwareError("camera_photo_result_invalid", "camera")), events)
+        assertEquals(1, photoCloses)
+    }
+
+    @Test
     fun permissionRevokedAtNativePhotoAcquisitionIsReportedAsDenial() {
         shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
         val revoked =
             AndroidCameraBackend(
                 context,
                 { host },
-                PhotoCaptureHost { throw SecurityException("sensitive-native-description") },
+                PhotoCaptureHost { _, _ -> throw SecurityException("sensitive-native-description") },
                 events::add,
             )
         val lease = revoked.open(CameraRequest("opaque", CameraPurpose.Photo, false), null, events::add)
