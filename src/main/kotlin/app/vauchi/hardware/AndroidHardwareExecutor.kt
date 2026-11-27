@@ -18,6 +18,7 @@ import app.vauchi.hardware.camera.CameraController
 import app.vauchi.hardware.camera.CameraPort
 import app.vauchi.hardware.location.AndroidLocationPort
 import app.vauchi.hardware.motion.AndroidMotionPort
+import app.vauchi.hardware.network.AndroidLocalAddressPort
 import app.vauchi.hardware.network.AndroidNetworkCostPort
 import app.vauchi.hardware.nfc.AndroidNfcPort
 import app.vauchi.hardware.nfc.NfcReaderHost
@@ -68,6 +69,7 @@ class AndroidHardwareExecutor(
     private val state = AndroidRestorableStatePort(context, ::deliver)
     private val location = AndroidLocationPort(context, ::deliver)
     private val networkCost = AndroidNetworkCostPort(context, ::deliver)
+    private val localAddress = AndroidLocalAddressPort(context, ::deliver)
     private val notifications =
         notificationIntent?.let {
             AndroidNotificationPort(context, it, notificationChannels, ::deliver, notificationChannelBindings)
@@ -115,6 +117,12 @@ class AndroidHardwareExecutor(
         if (synchronized(guard) { closed }) return false
         // Native publication acquires the owner after its port; do not reverse that lock order.
         val started = networkCost.start()
+        return synchronized(guard) { started && !closed }
+    }
+
+    fun startLocalAddressObservation(): Boolean {
+        if (synchronized(guard) { closed }) return false
+        val started = localAddress.start()
         return synchronized(guard) { started && !closed }
     }
 
@@ -197,7 +205,7 @@ class AndroidHardwareExecutor(
         main.execute {
             val lifecycle = synchronized(guard) { boundLifecycle.also { boundLifecycle = null } }
             release(AutoCloseable { lifecycle?.removeObserver(lifecycleObserver) })
-            listOfNotNull(location, networkCost, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+            listOfNotNull(location, networkCost, localAddress, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
         }
     }
 
