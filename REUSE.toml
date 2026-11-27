@@ -22,3 +22,13 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["gradlew", "gradlew.bat", "gradle/wrapper/**"]
 SPDX-FileCopyrightText = "Gradle Inc."
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["src/test/resources/contract/*.json"]
+SPDX-FileCopyrightText = "2026 Mattia Egloff <mattia.egloff@pm.me>"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["LICENSES/AGPL-3.0-or-later.txt"]
+SPDX-FileCopyrightText = "Free Software Foundation"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
