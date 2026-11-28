@@ -41,13 +41,16 @@ class DirectNsdSlotsTest {
         val discovery = requireNotNull(slots.discovery.acquire())
         val registration = requireNotNull(slots.registration.acquire())
         val resolution = requireNotNull(slots.resolution.acquire())
+        val multicast = requireNotNull(slots.multicast.acquire())
         assertNull(slots.discovery.acquire())
         assertNull(slots.registration.acquire())
         assertNull(slots.resolution.acquire())
+        assertNull(slots.multicast.acquire())
         assertTrue(discovery.finish())
         assertNotNull(slots.discovery.acquire())
         assertTrue(registration.isCurrent())
         assertTrue(resolution.isCurrent())
+        assertTrue(multicast.isCurrent())
     }
 
     @Test fun concurrentOwnersCannotOverbookTheNativeSlot() {
@@ -70,5 +73,25 @@ class DirectNsdSlotsTest {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test fun cleanupFailureFencesAcquisitionUntilTheNativeOperationIsKnownGone() {
+        val slot = DirectNsdSlot()
+        val pending = requireNotNull(slot.acquire())
+        assertTrue(pending.markCleanupFailure())
+        assertFalse(pending.markCleanupFailure())
+        org.junit.Assert.assertThrows(DirectDiscoveryCleanupException::class.java) { slot.acquire() }
+        assertTrue(pending.finish())
+        assertNotNull(slot.acquire())
+    }
+
+    @Test fun aStaleCleanupFailureCannotPoisonTheReplacement() {
+        val slot = DirectNsdSlot()
+        val old = requireNotNull(slot.acquire())
+        assertTrue(old.finish())
+        val replacement = requireNotNull(slot.acquire())
+        assertFalse(old.markCleanupFailure())
+        assertNull(slot.acquire())
+        assertTrue(replacement.isCurrent())
     }
 }
