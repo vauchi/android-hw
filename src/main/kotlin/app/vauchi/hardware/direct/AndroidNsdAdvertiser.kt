@@ -8,9 +8,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.net.wifi.WifiManager
-import android.os.Build
-import android.os.ext.SdkExtensions
 import androidx.core.content.ContextCompat
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -28,8 +25,6 @@ internal class AndroidNsdAdvertiser(
         require(port in 1..65535) { "direct_listener_unbound" }
     }
 
-    private class Unavailable : IllegalStateException()
-
     private val application = context.applicationContext
     private val serviceType =
         request.serviceType
@@ -41,8 +36,7 @@ internal class AndroidNsdAdvertiser(
     private var manager: NsdManager? = null
     private var listener: NsdManager.RegistrationListener? = null
     private var reservation: DirectNsdSlot.Ticket? = null
-    private var multicast: WifiManager.MulticastLock? = null
-    private var multicastReservation: DirectNsdSlot.Ticket? = null
+    private val multicast = AndroidNsdMulticast(application, slots, cleanupSignal)
     private var nativeCalled = false
     private var started = false
     private var closed = false
@@ -58,12 +52,13 @@ internal class AndroidNsdAdvertiser(
                 started = true
                 try {
                     checkPermission(Manifest.permission.INTERNET)
-                    val service = application.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: throw Unavailable()
+                    val service =
+                        application.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: throw DirectDiscoveryUnavailableException()
                     if (closed) return@synchronized false
                     manager = service
                     val ticket = slots.registration.acquire() ?: return@synchronized false
                     reservation = ticket
-                    if (!acquireMulticast()) {
+                    if (!multicast.start()) {
                         release()
                         return@synchronized false
                     }
@@ -85,7 +80,7 @@ internal class AndroidNsdAdvertiser(
                 } catch (_: SecurityException) {
                     fail(DirectDiscoveryFailure.Denied)
                     false
-                } catch (_: Unavailable) {
+                } catch (_: DirectDiscoveryUnavailableException) {
                     fail(DirectDiscoveryFailure.Unavailable)
                     false
                 } catch (_: Exception) {
@@ -96,24 +91,6 @@ internal class AndroidNsdAdvertiser(
         } finally {
             flushFailure()
         }
-    }
-
-    private fun acquireMulticast(): Boolean {
-        if (Build.VERSION.SDK_INT >= 34 ||
-            Build.VERSION.SDK_INT == 33 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= 7
-        ) {
-            return true
-        }
-        checkPermission(Manifest.permission.CHANGE_WIFI_MULTICAST_STATE)
-        multicastReservation = slots.multicast.acquire() ?: return false
-        val wifi = application.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: throw Unavailable()
-        if (closed) return false
-        val created = wifi.createMulticastLock("vauchi-direct-mdns")
-        if (closed) return false
-        multicast = created
-        created.setReferenceCounted(false)
-        created.acquire()
-        return true
     }
 
     private fun checkPermission(permission: String) {
@@ -171,14 +148,9 @@ internal class AndroidNsdAdvertiser(
                 recordCleanup()
             }
         }
-        val lock = multicast.also { multicast = null }
-        val multicastTicket = multicastReservation.also { multicastReservation = null }
         try {
-            if (lock?.isHeld == true) lock.release()
-            if (lock?.isHeld == true) throw DirectDiscoveryCleanupException()
-            multicastTicket?.finish()
+            multicast.close()
         } catch (_: Exception) {
-            multicastTicket?.markCleanupFailure()
             recordCleanup()
         }
         reservation = null
