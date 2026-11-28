@@ -6,6 +6,7 @@ package app.vauchi.hardware.direct
 import app.vauchi.contract.DirectFrame
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -206,6 +207,56 @@ class DirectTcpConnectionTest {
                 }.message,
             )
             connection.close()
+        }
+    }
+
+    @Test fun socketBindingRunsBeforeConnectionAndKeepsTheNativeStreamsUsable() {
+        server().use { server ->
+            DirectTcpConnection().use { connection ->
+                var bound = false
+                val io =
+                    connection.connect(server.localAddress as InetSocketAddress, 5000) { socket ->
+                        assertFalse(socket.isConnected)
+                        bound = true
+                    }
+                assertTrue(bound)
+                server.accept().use { peer ->
+                    peer.write(ByteBuffer.wrap(byteArrayOf(7)))
+                    assertEquals(7, io.input.read())
+                }
+            }
+        }
+    }
+
+    @Test fun cancellationDuringSocketBindingCannotStartAnUnownedConnection() {
+        server().use { server ->
+            server.configureBlocking(false)
+            DirectTcpConnection().use { connection ->
+                assertEquals(
+                    "direct_io_closed",
+                    assertThrows(IOException::class.java) {
+                        connection.connect(server.localAddress as InetSocketAddress, 5000) { connection.close() }
+                    }.message,
+                )
+                assertEquals(null, server.accept())
+            }
+        }
+    }
+
+    @Test fun deniedSocketBindingIsSanitizedAndClosesTheAttempt() {
+        server().use { server ->
+            DirectTcpConnection().use { connection ->
+                assertEquals(
+                    "direct_permission_denied",
+                    assertThrows(SecurityException::class.java) {
+                        connection.connect(
+                            server.localAddress as InetSocketAddress,
+                            5000,
+                        ) { throw SecurityException("private network state") }
+                    }.message,
+                )
+                assertThrows(IOException::class.java) { connection.connect(server.localAddress as InetSocketAddress, 1) }
+            }
         }
     }
 }

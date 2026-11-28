@@ -8,10 +8,12 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.nio.channels.SocketChannel
 
 // Feature: contact_exchange.feature @exchange — bound native discovery metadata without losing scope.
 @RunWith(RobolectricTestRunner::class)
@@ -214,6 +216,25 @@ class DirectNsdMetadataTest {
         val endpoint = DirectNsdMetadata.endpoint(info, type, 4096)
         assertSame(network, endpoint.network)
         assertEquals(43210, endpoint.port)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun endpointBindsTheObservedNetworkToTheUnconnectedNativeSocket() {
+        val network = ShadowNetwork.newInstance(42)
+        val info =
+            info().apply {
+                setNetwork(network)
+                setHost(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+                port = 43210
+            }
+        val endpoint = DirectNsdMetadata.endpoint(info, type, 4096)
+        SocketChannel.open().use { socket ->
+            assertFalse(shadowOf(network).isSocketBound(socket.socket()))
+            endpoint.bind(socket)
+            assertTrue(shadowOf(network).isSocketBound(socket.socket()))
+            assertFalse(socket.isConnected)
+        }
     }
 
     @Test

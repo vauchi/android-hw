@@ -83,6 +83,7 @@ internal class DirectTcpConnection(
     fun connect(
         address: InetSocketAddress,
         timeoutMillis: Long,
+        bind: (SocketChannel) -> Unit = {},
     ): DirectTcpDuplex {
         require(!address.isUnresolved) { "direct_address_unresolved" }
         val deadline = DirectIoDeadline(timeoutMillis, nanoTime)
@@ -100,6 +101,8 @@ internal class DirectTcpConnection(
                     selection = key
                     Triple(channel, wait, key)
                 }
+            deadline.remainingNanos()
+            bind(channel)
             deadline.remainingNanos()
             if (!channel.connect(address)) {
                 do {
