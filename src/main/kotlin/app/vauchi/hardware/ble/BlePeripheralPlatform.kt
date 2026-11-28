@@ -65,7 +65,9 @@ internal interface BlePeripheralCallbacks {
     fun failure(reason: BlePeripheralFailure)
 }
 
-internal enum class BlePeripheralFailure { Denied, Unavailable, Io }
+internal enum class BlePeripheralFailure { Denied, Unavailable, Io, Capacity }
+
+internal class BlePeripheralCleanupException : IllegalStateException("ble_peripheral_cleanup_failed")
 
 /** Invoke [event] under the host's command/admission lock; null fences a stale callback. */
 internal fun interface BlePeripheralEventSink {

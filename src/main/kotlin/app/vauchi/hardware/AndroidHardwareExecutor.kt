@@ -11,9 +11,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.vauchi.contract.Command
+import app.vauchi.contract.DeliveryError
 import app.vauchi.contract.Event
 import app.vauchi.hardware.audio.AndroidAudioPort
+import app.vauchi.hardware.ble.AndroidBlePeripheralPlatform
 import app.vauchi.hardware.ble.AndroidBleScanPort
+import app.vauchi.hardware.ble.BlePeripheralLimits
+import app.vauchi.hardware.ble.BlePeripheralRuntime
 import app.vauchi.hardware.camera.CameraController
 import app.vauchi.hardware.camera.CameraPort
 import app.vauchi.hardware.location.AndroidLocationPort
@@ -50,6 +54,7 @@ class AndroidHardwareExecutor(
     notificationChannels: List<NotificationChannel> = emptyList(),
     notificationChannelBindings: Map<String, String> = emptyMap(),
     private val biometricUnlock: AndroidBiometricUnlockPort? = null,
+    blePeripheralLimits: BlePeripheralLimits = BlePeripheralLimits(),
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -64,6 +69,12 @@ class AndroidHardwareExecutor(
     private val wakeup = AndroidWakeupPort(::deliver)
     private val motion = AndroidMotionPort(context, ::deliver)
     private val ble = AndroidBleScanPort(context, ::deliver, eventsExecutor)
+    private val blePeripheral =
+        BlePeripheralRuntime(
+            AndroidBlePeripheralPlatform(context, blePeripheralLimits),
+            ::deliverPeripheral,
+            blePeripheralLimits,
+        )
     private val audio = AndroidAudioPort(context, ::deliver, eventsExecutor)
     private val nfc = AndroidNfcPort(context, ::deliver, readerHost, eventsExecutor)
     private val state = AndroidRestorableStatePort(context, ::deliver)
@@ -187,7 +198,8 @@ class AndroidHardwareExecutor(
                 return true
             }
             camera.execute(command) || wakeup.execute(command) || motion.execute(command) ||
-                ble.execute(command) || audio.execute(command) || nfc.execute(command) || state.execute(command)
+                ble.execute(command) || blePeripheral.execute(command) || audio.execute(command) || nfc.execute(command) ||
+                state.execute(command)
         }
 
     override fun close() {
@@ -205,7 +217,7 @@ class AndroidHardwareExecutor(
         main.execute {
             val lifecycle = synchronized(guard) { boundLifecycle.also { boundLifecycle = null } }
             release(AutoCloseable { lifecycle?.removeObserver(lifecycleObserver) })
-            listOfNotNull(location, networkCost, localAddress, camera, wakeup, motion, ble, audio, nfc).forEach(::release)
+            listOfNotNull(location, networkCost, localAddress, camera, wakeup, motion, ble, blePeripheral, audio, nfc).forEach(::release)
         }
     }
 
@@ -221,6 +233,21 @@ class AndroidHardwareExecutor(
             }
         if (!accepted) close()
         return accepted
+    }
+
+    private fun deliverPeripheral(event: () -> Event?): DeliveryError? {
+        val result: DeliveryError? =
+            synchronized(guard) {
+                if (closed) return@synchronized DeliveryError.Closed
+                try {
+                    val observation = event() ?: return@synchronized DeliveryError.Inactive
+                    if (onEvent(observation)) null else DeliveryError.Full
+                } catch (_: Exception) {
+                    DeliveryError.Full
+                }
+            }
+        if (result == DeliveryError.Full) close()
+        return result
     }
 
     private fun release(resource: AutoCloseable?) {

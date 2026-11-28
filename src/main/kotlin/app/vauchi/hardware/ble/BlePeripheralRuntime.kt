@@ -115,6 +115,9 @@ internal class BlePeripheralRuntime(
         val lease =
             try {
                 platform.open(profile, callbacks(op))
+            } catch (_: BlePeripheralCleanupException) {
+                poison()
+                return
             } catch (_: SecurityException) {
                 fail(op, denied = true)
                 return
@@ -592,6 +595,7 @@ internal class BlePeripheralRuntime(
                         BlePeripheralFailure.Denied -> it.fail(op, denied = true)
                         BlePeripheralFailure.Unavailable -> it.fail(op, unavailable = true)
                         BlePeripheralFailure.Io -> it.fail(op)
+                        BlePeripheralFailure.Capacity -> it.fail(op, code = "ble_callback_queue_full")
                     }
                 }
         }
