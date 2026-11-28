@@ -212,6 +212,16 @@ class NativeDirectSessionTest {
         assertTrue(tools.resolutions.isEmpty())
     }
 
+    @Test fun aZeroConnectionBudgetCannotEnqueueOrAcquireNativeWork() {
+        assertTrue(session(io = 0u).start())
+        assertEquals(0, tools.connections)
+        assertEquals(0, tools.jobs.size)
+        assertEquals(0, tools.timers.size)
+        drain()
+        assertEquals(listOf(DirectFailure.Timeout), failures)
+        assertTrue(received.isEmpty())
+    }
+
     @Test fun nativeLookupExceptionsNeverReachTheHostAsRawMessages() {
         tools.onResolve = { throw IOException("private endpoint") }
         assertTrue(session().start())

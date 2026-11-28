@@ -3,8 +3,6 @@
 
 package app.vauchi.hardware.direct
 
-import android.os.Handler
-import android.os.Looper
 import app.vauchi.contract.Command
 import app.vauchi.contract.ContractBytes
 import app.vauchi.contract.DeliveryError
@@ -12,11 +10,11 @@ import app.vauchi.contract.DirectFrame
 import app.vauchi.contract.Event
 import app.vauchi.hardware.HardwareEventSink
 import java.lang.ref.WeakReference
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal class DirectRuntime(
     private val platform: DirectPlatform,
     private val sink: HardwareEventSink,
+    private val faults: DirectProcessFault = DirectProcessFault(),
 ) : AutoCloseable {
     private class Operation {
         var terminal = false
@@ -28,17 +26,8 @@ internal class DirectRuntime(
     private var current: Operation? = null
     private var closed = false
     private var retiring = 0
-    private val faulted = AtomicBoolean()
-    private val cleanupSignal =
-        run {
-            val flag = faulted
-            val owner = WeakReference(this)
-            val main = Handler(Looper.getMainLooper())
-            DirectCleanupSignal {
-                // Native listeners retain only a flag, handler and weak runtime, never its operation or payload.
-                if (flag.compareAndSet(false, true)) main.post { owner.get()?.notifyCleanup() }
-            }
-        }
+    private val cleanupSignal: DirectCleanupSignal = faults
+    private var observation: AutoCloseable? = null
 
     fun execute(command: Command): Boolean {
         if (synchronized(guard) { closed } || command !is Command.DirectSend) return false
@@ -56,7 +45,7 @@ internal class DirectRuntime(
                 current.also { current = op }
             }
         release(previous)
-        if (faulted.get()) {
+        if (faults.isFailed) {
             finish(op, DirectFailure.Cleanup)
             return
         }
@@ -71,6 +60,10 @@ internal class DirectRuntime(
                 finish(op) { Event.HardwareError("direct_invalid_preparation", "Direct") }
                 return
             }
+        if (!observe(op)) {
+            finish(op, if (faults.isFailed) DirectFailure.Cleanup else DirectFailure.Capacity)
+            return
+        }
         val lease =
             try {
                 platform.open(request, callbacks(op), cleanupSignal)
@@ -91,7 +84,7 @@ internal class DirectRuntime(
         }
         val adopted =
             synchronized(guard) {
-                if (!active(op) || faulted.get() || retiring != 0) {
+                if (!active(op) || faults.isFailed || retiring != 0) {
                     false
                 } else {
                     op.lease = lease
@@ -100,7 +93,7 @@ internal class DirectRuntime(
             }
         if (!adopted) {
             closeLease(lease)
-            if (faulted.get()) notifyCleanup() else finish(op, DirectFailure.Capacity)
+            if (faults.isFailed) notifyCleanup() else finish(op, DirectFailure.Capacity)
             return
         }
         try {
@@ -168,6 +161,7 @@ internal class DirectRuntime(
         }
         release(op)
         publish(op, event)
+        unwatchIfIdle()
     }
 
     private fun cleanupEvent() = Event.HardwareError("direct_cleanup_failed", "Direct")
@@ -185,7 +179,7 @@ internal class DirectRuntime(
                                 null
                             }
 
-                            !faulted.get() -> {
+                            !faults.isFailed -> {
                                 event()
                             }
 
@@ -206,7 +200,7 @@ internal class DirectRuntime(
         if (error != null && error != DeliveryError.Inactive) close()
     }
 
-    private fun notifyCleanup() {
+    internal fun notifyCleanup() {
         val op = synchronized(guard) { current?.takeUnless { closed } } ?: return
         val wasActive =
             synchronized(guard) {
@@ -214,6 +208,24 @@ internal class DirectRuntime(
             }
         if (wasActive) release(op)
         publish(op, ::cleanupEvent)
+        unwatchIfIdle()
+    }
+
+    private fun observe(op: Operation): Boolean =
+        synchronized(guard) {
+            if (!active(op)) return@synchronized false
+            if (observation != null) return@synchronized true
+            observation = faults.watch(this) ?: return@synchronized false
+            true
+        }
+
+    private fun unwatchIfIdle() {
+        val old =
+            synchronized(guard) {
+                if (!closed && current?.terminal == false) return
+                observation.also { observation = null }
+            }
+        old?.close()
     }
 
     private fun release(op: Operation?) {
@@ -253,5 +265,6 @@ internal class DirectRuntime(
                 current.also { current = null }
             }
         release(previous)
+        unwatchIfIdle()
     }
 }

@@ -135,6 +135,10 @@ internal class NativeDirectSession(
             finish(Outcome(failure = DirectFailure.Cleanup))
             return
         }
+        if (req.ioTimeoutMillis == 0L) {
+            finish(Outcome(failure = DirectFailure.Timeout))
+            return
+        }
         val candidate = tools.connection()
         val token = Any()
         if (!adopt(candidate, { stage == Stage.Preparing }) {
@@ -192,6 +196,7 @@ internal class NativeDirectSession(
                     startAdvertiser(req, port)
                     socket.accept(remaining(), req.ioTimeoutMillis)
                 }
+            remaining()
             val timer =
                 synchronized(guard) {
                     checkActive()
