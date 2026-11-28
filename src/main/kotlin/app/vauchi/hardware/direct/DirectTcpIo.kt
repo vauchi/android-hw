@@ -23,20 +23,19 @@ internal class DirectTcpIo private constructor(
     private val channel: SocketChannel,
     private val selector: Selector,
     private val key: SelectionKey,
-    timeoutMillis: Long,
+    private val timeoutMillis: Long,
     private val nanoTime: () -> Long,
-) : AutoCloseable {
+) : DirectTcpDuplex {
     private enum class Phase { None, Read, Write }
 
     private val closeGuard = Any()
 
     @Volatile private var closed = false
     private var cleanupFailed = false
-    private val budget = timeoutMillis * 1000000L
     private var phase = Phase.None
-    private var started = 0L
+    private var deadline: DirectIoDeadline? = null
 
-    val input: InputStream =
+    override val input: InputStream =
         object : InputStream() {
             override fun read(): Int {
                 val byte = ByteArray(1)
@@ -53,7 +52,7 @@ internal class DirectTcpIo private constructor(
                 return io {
                     val buffer = ByteBuffer.wrap(bytes, offset, length)
                     while (true) {
-                        remaining(Phase.Read)
+                        deadline(Phase.Read).remainingNanos()
                         val count = channel.read(buffer)
                         if (count != 0) return@io count
                         await(Phase.Read, SelectionKey.OP_READ)
@@ -66,7 +65,7 @@ internal class DirectTcpIo private constructor(
             override fun close() = this@DirectTcpIo.close()
         }
 
-    val output: OutputStream =
+    override val output: OutputStream =
         object : OutputStream() {
             override fun write(value: Int) = write(byteArrayOf(value.toByte()), 0, 1)
 
@@ -80,41 +79,33 @@ internal class DirectTcpIo private constructor(
                 io {
                     val buffer = ByteBuffer.wrap(bytes, offset, length)
                     while (buffer.hasRemaining()) {
-                        remaining(Phase.Write)
+                        deadline(Phase.Write).remainingNanos()
                         if (channel.write(buffer) == 0) await(Phase.Write, SelectionKey.OP_WRITE)
                     }
                 }
             }
 
             override fun flush() {
-                io { remaining(Phase.Write) }
+                io { deadline(Phase.Write).remainingNanos() }
             }
 
             override fun close() = this@DirectTcpIo.close()
         }
 
-    private fun remaining(next: Phase): Long {
+    private fun deadline(next: Phase): DirectIoDeadline {
         if (closed) throw IOException("direct_io_closed")
-        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("direct_io_cancelled")
         if (phase != next) {
             phase = next
-            started = nanoTime()
+            deadline = DirectIoDeadline(timeoutMillis, nanoTime)
         }
-        // Elapsed subtraction preserves nanoTime's signed wrap, unlike comparing absolute deadlines.
-        val remaining = budget - (nanoTime() - started)
-        if (remaining <= 0) throw SocketTimeoutException("direct_io_timeout")
-        return remaining
+        return requireNotNull(deadline)
     }
 
     private fun await(
         next: Phase,
         interest: Int,
     ) {
-        key.interestOps(interest)
-        val nanos = remaining(next)
-        // select(0) waits forever; a positive fraction must round up to one millisecond.
-        selector.select((nanos + 999999) / 1000000)
-        selector.selectedKeys().clear()
+        deadline(next).await(selector, key, interest)
     }
 
     private fun <T> io(action: () -> T): T =
