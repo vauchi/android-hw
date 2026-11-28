@@ -24,6 +24,39 @@ import java.util.concurrent.TimeUnit
 class DirectTcpConnectionTest {
     private fun server(): ServerSocketChannel = ServerSocketChannel.open().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
 
+    @Test fun connectionTimeRemainingDoesNotReplaceThePreparedIoBudget() {
+        server().use { server ->
+            var prepared = -1L
+            DirectTcpConnection(attach = { channel, timeout, clock ->
+                prepared = timeout
+                DirectTcpIo.attach(channel, timeout, clock)
+            }).use { connection ->
+                connection.connect(server.localAddress as InetSocketAddress, 5000, ioTimeoutMillis = 4294967295L)
+                server.accept().use { assertEquals(4294967295L, prepared) }
+            }
+        }
+    }
+
+    @Test fun aBoundedAcceptCanStartWithThePreparedZeroIoDeadline() {
+        DirectTcpConnection().use { connection ->
+            val port = connection.listen(0)
+            SocketChannel.open(InetSocketAddress("127.0.0.1", port)).use {
+                val io = connection.accept(5000, ioTimeoutMillis = 0)
+                assertEquals("direct_io_timeout", assertThrows(SocketTimeoutException::class.java) { io.input.read() }.message)
+            }
+        }
+    }
+
+    @Test fun anInvalidIoBudgetCannotConsumeTheOwnedListener() {
+        DirectTcpConnection().use { connection ->
+            val port = connection.listen(0)
+            assertThrows(IllegalArgumentException::class.java) { connection.accept(1, ioTimeoutMillis = -1) }
+            SocketChannel.open(InetSocketAddress("127.0.0.1", port)).use {
+                connection.accept(5000)
+            }
+        }
+    }
+
     @Test fun connectsAndTransfersTheOwnedStreamsToTheSharedCodec() {
         server().use { server ->
             val executor = Executors.newSingleThreadExecutor()

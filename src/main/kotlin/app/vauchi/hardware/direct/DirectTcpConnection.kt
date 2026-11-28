@@ -53,7 +53,11 @@ internal class DirectTcpConnection(
         }
     }
 
-    fun accept(timeoutMillis: Long): DirectTcpDuplex {
+    fun accept(
+        timeoutMillis: Long,
+        ioTimeoutMillis: Long = timeoutMillis,
+    ): DirectTcpDuplex {
+        require(ioTimeoutMillis in 0..4294967295L) { "direct_timeout_invalid" }
         val deadline = DirectIoDeadline(timeoutMillis, nanoTime)
         claim(Mode.Listening, Mode.Accepting)
         return attempt {
@@ -76,15 +80,17 @@ internal class DirectTcpConnection(
                 socket = accepted
             }
             deadline.remainingNanos()
-            finish(accepted, timeoutMillis)
+            finish(accepted, ioTimeoutMillis)
         }
     }
 
     fun connect(
         address: InetSocketAddress,
         timeoutMillis: Long,
+        ioTimeoutMillis: Long = timeoutMillis,
         bind: (SocketChannel) -> Unit = {},
     ): DirectTcpDuplex {
+        require(ioTimeoutMillis in 0..4294967295L) { "direct_timeout_invalid" }
         require(!address.isUnresolved) { "direct_address_unresolved" }
         val deadline = DirectIoDeadline(timeoutMillis, nanoTime)
         claim(Mode.New, Mode.Connecting)
@@ -111,7 +117,7 @@ internal class DirectTcpConnection(
                 } while (!channel.finishConnect())
             }
             deadline.remainingNanos()
-            finish(channel, timeoutMillis)
+            finish(channel, ioTimeoutMillis)
         }
     }
 
