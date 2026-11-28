@@ -3,8 +3,6 @@
 
 package app.vauchi.hardware.ble
 
-import app.vauchi.contract.DeliveryError
-import app.vauchi.contract.Event
 import java.util.UUID
 
 internal fun interface BlePeripheralPlatform {
@@ -68,8 +66,3 @@ internal interface BlePeripheralCallbacks {
 internal enum class BlePeripheralFailure { Denied, Unavailable, Io, Capacity }
 
 internal class BlePeripheralCleanupException : IllegalStateException("ble_peripheral_cleanup_failed")
-
-/** Invoke [event] under the host's command/admission lock; null fences a stale callback. */
-internal fun interface BlePeripheralEventSink {
-    fun publish(event: () -> Event?): DeliveryError?
-}

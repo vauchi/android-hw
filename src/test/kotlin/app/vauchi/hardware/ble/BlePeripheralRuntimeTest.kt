@@ -92,7 +92,7 @@ class BlePeripheralRuntimeTest {
                         }
                     },
                 sink =
-                    BlePeripheralEventSink { event ->
+                    BleEventSink { event ->
                         beforeAdmission?.also { beforeAdmission = null }?.invoke()
                         if (!admit) {
                             DeliveryError.Full

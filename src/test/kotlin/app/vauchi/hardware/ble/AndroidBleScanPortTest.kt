@@ -163,7 +163,11 @@ class AndroidBleScanPortTest {
     }
 
     private fun deliver() {
-        while (delivery.isNotEmpty()) delivery.removeFirst().run()
+        main.idle()
+        while (delivery.isNotEmpty()) {
+            delivery.removeFirst().run()
+            main.idle()
+        }
     }
 
     private fun record(count: Int = 1): ScanRecord {
@@ -416,6 +420,7 @@ class AndroidBleScanPortTest {
                 val runtime = AndroidBleScanPort(application, observed::add, Executor(queued::addLast))
 
                 fun drain() {
+                    main.idle()
                     pending.filter { requested != null && it.first == generation }.forEach { accepted.add(it.second) }
                     pending.clear()
                     while (queued.isNotEmpty()) queued.removeFirst().run()

@@ -16,8 +16,10 @@ import app.vauchi.contract.Event
 import app.vauchi.hardware.audio.AndroidAudioPort
 import app.vauchi.hardware.ble.AndroidBlePeripheralPlatform
 import app.vauchi.hardware.ble.AndroidBleScanPort
+import app.vauchi.hardware.ble.BleEventSink
 import app.vauchi.hardware.ble.BlePeripheralLimits
 import app.vauchi.hardware.ble.BlePeripheralRuntime
+import app.vauchi.hardware.ble.BleScanLimits
 import app.vauchi.hardware.camera.CameraController
 import app.vauchi.hardware.camera.CameraPort
 import app.vauchi.hardware.location.AndroidLocationPort
@@ -55,6 +57,7 @@ class AndroidHardwareExecutor(
     notificationChannelBindings: Map<String, String> = emptyMap(),
     private val biometricUnlock: AndroidBiometricUnlockPort? = null,
     blePeripheralLimits: BlePeripheralLimits = BlePeripheralLimits(),
+    bleScanLimits: BleScanLimits = BleScanLimits(),
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -68,11 +71,11 @@ class AndroidHardwareExecutor(
     private val camera = CameraController(cameraPort, ::deliver)
     private val wakeup = AndroidWakeupPort(::deliver)
     private val motion = AndroidMotionPort(context, ::deliver)
-    private val ble = AndroidBleScanPort(context, ::deliver, eventsExecutor)
+    private val ble = AndroidBleScanPort(context, BleEventSink(::deliverBle), eventsExecutor, bleScanLimits)
     private val blePeripheral =
         BlePeripheralRuntime(
             AndroidBlePeripheralPlatform(context, blePeripheralLimits),
-            ::deliverPeripheral,
+            ::deliverBle,
             blePeripheralLimits,
         )
     private val audio = AndroidAudioPort(context, ::deliver, eventsExecutor)
@@ -235,7 +238,7 @@ class AndroidHardwareExecutor(
         return accepted
     }
 
-    private fun deliverPeripheral(event: () -> Event?): DeliveryError? {
+    private fun deliverBle(event: () -> Event?): DeliveryError? {
         val result: DeliveryError? =
             synchronized(guard) {
                 if (closed) return@synchronized DeliveryError.Closed

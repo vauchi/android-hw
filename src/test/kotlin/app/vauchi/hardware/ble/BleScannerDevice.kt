@@ -16,6 +16,8 @@ class BleScannerDevice : ShadowBluetoothLeScanner() {
     companion object {
         var starts = 0
         var failAfterStart = false
+        var stopFails = false
+        var stops = 0
     }
 
     @Implementation
@@ -27,5 +29,12 @@ class BleScannerDevice : ShadowBluetoothLeScanner() {
         starts++
         super.startScan(filters, settings, callback)
         if (failAfterStart) throw SecurityException("sensitive-native-description")
+    }
+
+    @Implementation
+    override fun stopScan(callback: ScanCallback) {
+        stops++
+        super.stopScan(callback)
+        if (stopFails) error("private native cleanup state")
     }
 }

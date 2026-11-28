@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal class BlePeripheralRuntime(
     private val platform: BlePeripheralPlatform,
-    private val sink: BlePeripheralEventSink,
+    private val sink: BleEventSink,
     private val limits: BlePeripheralLimits = BlePeripheralLimits(),
 ) : AutoCloseable {
     private class Peer(
