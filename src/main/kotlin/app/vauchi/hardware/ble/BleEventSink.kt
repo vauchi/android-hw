@@ -3,10 +3,6 @@
 
 package app.vauchi.hardware.ble
 
-import app.vauchi.contract.DeliveryError
-import app.vauchi.contract.Event
+import app.vauchi.hardware.HardwareEventSink
 
-/** Invoke [event] under the host's command/admission lock; null fences a stale callback. */
-internal fun interface BleEventSink {
-    fun publish(event: () -> Event?): DeliveryError?
-}
+internal typealias BleEventSink = HardwareEventSink
