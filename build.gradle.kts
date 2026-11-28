@@ -53,7 +53,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
-    api("app.vauchi:contract:0.102.0")
+    api("app.vauchi:contract:0.103.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.core:core-ktx:1.15.0")
     api("androidx.fragment:fragment-ktx:1.8.5")
