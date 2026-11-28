@@ -13,6 +13,11 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Shared CI receives Maven Central HTTP 429 for Robolectric artifacts (private#773).
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+            content { includeGroup("org.robolectric") }
+        }
         mavenCentral()
         maven {
             url = uri("https://gitlab.com/api/v4/groups/122552022/-/packages/maven")
