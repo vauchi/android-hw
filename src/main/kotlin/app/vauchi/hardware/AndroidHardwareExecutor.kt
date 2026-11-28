@@ -14,8 +14,12 @@ import app.vauchi.contract.Command
 import app.vauchi.contract.DeliveryError
 import app.vauchi.contract.Event
 import app.vauchi.hardware.audio.AndroidAudioPort
+import app.vauchi.hardware.ble.AndroidBleCentralPlatform
+import app.vauchi.hardware.ble.AndroidBleGattScheduler
 import app.vauchi.hardware.ble.AndroidBlePeripheralPlatform
 import app.vauchi.hardware.ble.AndroidBleScanPort
+import app.vauchi.hardware.ble.BleCentralLimits
+import app.vauchi.hardware.ble.BleCentralRuntime
 import app.vauchi.hardware.ble.BleEventSink
 import app.vauchi.hardware.ble.BlePeripheralLimits
 import app.vauchi.hardware.ble.BlePeripheralRuntime
@@ -58,6 +62,7 @@ class AndroidHardwareExecutor(
     private val biometricUnlock: AndroidBiometricUnlockPort? = null,
     blePeripheralLimits: BlePeripheralLimits = BlePeripheralLimits(),
     bleScanLimits: BleScanLimits = BleScanLimits(),
+    bleCentralLimits: BleCentralLimits = BleCentralLimits(),
     private val onEvent: (Event) -> Boolean,
 ) : AutoCloseable {
     private val guard = Any()
@@ -72,6 +77,13 @@ class AndroidHardwareExecutor(
     private val wakeup = AndroidWakeupPort(::deliver)
     private val motion = AndroidMotionPort(context, ::deliver)
     private val ble = AndroidBleScanPort(context, BleEventSink(::deliverBle), eventsExecutor, bleScanLimits)
+    private val bleCentral =
+        BleCentralRuntime(
+            AndroidBleCentralPlatform(context, bleCentralLimits, ble::scannedDevice),
+            ::deliverBle,
+            AndroidBleGattScheduler(),
+            bleCentralLimits,
+        )
     private val blePeripheral =
         BlePeripheralRuntime(
             AndroidBlePeripheralPlatform(context, blePeripheralLimits),
@@ -201,7 +213,8 @@ class AndroidHardwareExecutor(
                 return true
             }
             camera.execute(command) || wakeup.execute(command) || motion.execute(command) ||
-                ble.execute(command) || blePeripheral.execute(command) || audio.execute(command) || nfc.execute(command) ||
+                ble.execute(command) || blePeripheral.execute(command) || bleCentral.execute(command) || audio.execute(command) ||
+                nfc.execute(command) ||
                 state.execute(command)
         }
 
@@ -220,7 +233,19 @@ class AndroidHardwareExecutor(
         main.execute {
             val lifecycle = synchronized(guard) { boundLifecycle.also { boundLifecycle = null } }
             release(AutoCloseable { lifecycle?.removeObserver(lifecycleObserver) })
-            listOfNotNull(location, networkCost, localAddress, camera, wakeup, motion, ble, blePeripheral, audio, nfc).forEach(::release)
+            listOfNotNull(
+                location,
+                networkCost,
+                localAddress,
+                camera,
+                wakeup,
+                motion,
+                ble,
+                blePeripheral,
+                bleCentral,
+                audio,
+                nfc,
+            ).forEach(::release)
         }
     }
 
