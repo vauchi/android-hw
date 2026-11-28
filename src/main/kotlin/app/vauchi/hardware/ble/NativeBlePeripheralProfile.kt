@@ -15,7 +15,10 @@ import app.vauchi.contract.BleAdvertisingTxPower
 import app.vauchi.contract.BleGattPermissions
 import app.vauchi.contract.BleGattProperties
 import app.vauchi.contract.Command
-import java.nio.ByteBuffer
+import app.vauchi.hardware.ble.NativeBleValues.attributeBytes
+import app.vauchi.hardware.ble.NativeBleValues.bounded
+import app.vauchi.hardware.ble.NativeBleValues.fixedBytes
+import app.vauchi.hardware.ble.NativeBleValues.uuid
 import java.util.UUID
 
 internal class NativeBleReadiness(
@@ -109,37 +112,6 @@ internal class NativeBlePeripheralProfile private constructor(
                 }
             return NativeBlePeripheralProfile(settings, advertising.build(), service, readiness, characteristicValues, descriptorValues)
         }
-
-        private fun <T> bounded(
-            values: List<T>,
-            maximum: Int,
-        ): List<T> {
-            val size = values.size
-            require(size in 0..maximum) { "ble_profile_collection_too_large" }
-            val owned = ArrayList<T>(size)
-            for (value in values) {
-                require(owned.size < maximum) { "ble_profile_collection_too_large" }
-                owned.add(value)
-            }
-            return owned
-        }
-
-        private fun attributeBytes(values: List<UByte>): ByteArray {
-            require(values.size in 0..512) { "ble_attribute_value_too_large" }
-            return bounded(values, 512).map(UByte::toByte).toByteArray()
-        }
-
-        private fun fixedBytes(
-            values: List<UByte>,
-            size: Int,
-        ): ByteArray {
-            require(values.size == size) { "ble_uuid_invalid" }
-            val owned = bounded(values, size)
-            require(owned.size == size) { "ble_uuid_invalid" }
-            return owned.map(UByte::toByte).toByteArray()
-        }
-
-        private fun uuid(values: List<UByte>): UUID = ByteBuffer.wrap(fixedBytes(values, 16)).let { UUID(it.long, it.long) }
 
         private fun advertisedUuid(value: BleAdvertisedUuid): UUID =
             when (value) {
