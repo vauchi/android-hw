@@ -5,6 +5,7 @@ package app.vauchi.hardware.ble
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
@@ -32,6 +33,7 @@ class AndroidBleScanPort(
     context: Context,
     private val onEvent: (Event) -> Unit,
     private val eventsExecutor: Executor = ContextCompat.getMainExecutor(context.applicationContext),
+    retainedDeviceLimit: Int = 256,
 ) : AutoCloseable {
     private class Epoch
 
@@ -42,6 +44,9 @@ class AndroidBleScanPort(
     private val epoch = AtomicReference(Epoch())
     private val current = AtomicReference<Scan?>()
     private var requestedService: String? = null
+    private val devices = NativeBleDeviceCache(retainedDeviceLimit)
+
+    internal fun scannedDevice(deviceId: String): BluetoothDevice? = devices.find(deviceId)
 
     fun execute(command: Command): Boolean =
         synchronized(admission) {
@@ -49,6 +54,7 @@ class AndroidBleScanPort(
             when (command) {
                 is Command.BleStartScanning -> {
                     if (requestedService == command.serviceUuid) return true
+                    devices.clear()
                     requestedService = command.serviceUuid
                     val expected = Epoch().also(epoch::set)
                     main.execute { if (!closed.get() && epoch.get() === expected) start(command.serviceUuid, expected) }
@@ -132,7 +138,8 @@ class AndroidBleScanPort(
             return
         }
         try {
-            val id = result.device.address
+            val device = result.device
+            val id = device.address
             val rssi = result.rssi
             val uuids = result.scanRecord?.serviceUuids.orEmpty()
             if (id.length !in 1..128 || id.any { it.isISOControl() } || id.toByteArray(Charsets.UTF_8).size > 128 ||
@@ -152,7 +159,8 @@ class AndroidBleScanPort(
                             .array()
                     BleServiceUuid.Normalized(ContractBytes.copyOf(bytes))
                 }
-            post(scan.epoch, Event.BleAdvertisementObserved(BleAdvertisementObservation(id, rssi.toShort(), owned)), scan)
+            val remembered = synchronized(admission) { active(scan) && devices.remember(id, device) }
+            if (remembered) post(scan.epoch, Event.BleAdvertisementObserved(BleAdvertisementObservation(id, rssi.toShort(), owned)), scan)
         } catch (_: SecurityException) {
             finish(scan, Event.PermissionDenied("BLE"))
         } catch (_: Exception) {
@@ -206,6 +214,7 @@ class AndroidBleScanPort(
     override fun close() {
         synchronized(admission) {
             if (!closed.compareAndSet(false, true)) return
+            devices.close()
             requestedService = null
             epoch.set(Epoch())
             main.execute { release(current.getAndSet(null)) }

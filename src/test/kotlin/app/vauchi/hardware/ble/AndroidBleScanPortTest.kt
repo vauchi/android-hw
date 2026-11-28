@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Looper
+import android.os.ParcelUuid
 import androidx.test.core.app.ApplicationProvider
 import app.vauchi.contract.BleAdvertisementObservation
 import app.vauchi.contract.BleServiceUuid
@@ -30,6 +31,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,7 +45,9 @@ import org.robolectric.shadows.ShadowBluetoothLeScanner
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 35], shadows = [BleScannerDevice::class])
@@ -58,6 +63,69 @@ class AndroidBleScanPortTest {
     private val service = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
     private val otherService = "b1b2c3d4-e5f6-7890-abcd-ef1234567890"
     private val address = "12:34:56:78:9A:BC"
+
+    @Test
+    fun nativeScannedDeviceSurvivesScanStopUntilTheNextScanOrOwnerClose() {
+        start()
+        val scanned = result()
+        radio.scanCallbacks.single().onScanResult(1, scanned)
+        assertSame(scanned.device, port.scannedDevice(address.lowercase()))
+        assertTrue(port.execute(Command.BleStopScanning))
+        main.idle()
+        assertSame(scanned.device, port.scannedDevice(address))
+        assertTrue(port.execute(Command.BleStartScanning(otherService)))
+        assertNull(port.scannedDevice(address))
+        main.idle()
+        radio.scanCallbacks.single().onScanResult(1, scanned)
+        assertSame(scanned.device, port.scannedDevice(address))
+        port.close()
+        assertNull(port.scannedDevice(address))
+    }
+
+    @Test
+    fun aRetiredScanCannotRepopulateTheNativeDeviceCache() {
+        start()
+        val retired = radio.scanCallbacks.single()
+        assertTrue(port.execute(Command.BleStartScanning(otherService)))
+        retired.onScanResult(1, result())
+        assertNull(port.scannedDevice(address))
+        main.idle()
+        retired.onScanResult(1, result())
+        assertNull(port.scannedDevice(address))
+    }
+
+    @Test
+    fun replacementDuringCallbackCopyCannotRetainTheRetiredNativeHandle() {
+        start()
+        val copying = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val record = record()
+        val paused =
+            object : AbstractList<ParcelUuid>() {
+                override val size = 1
+
+                override fun get(index: Int): ParcelUuid {
+                    copying.countDown()
+                    check(resume.await(5, TimeUnit.SECONDS))
+                    return ParcelUuid(UUID.fromString(service))
+                }
+            }
+        ReflectionHelpers.setField(record, "mServiceUuids", paused)
+        val retired = radio.scanCallbacks.single()
+        val worker = Thread { retired.onScanResult(1, result(record = record)) }
+        worker.start()
+        try {
+            assertTrue(copying.await(5, TimeUnit.SECONDS))
+            assertTrue(port.execute(Command.BleStartScanning(otherService)))
+            resume.countDown()
+            worker.join(5000)
+            assertFalse(worker.isAlive)
+            assertNull(port.scannedDevice(address))
+        } finally {
+            resume.countDown()
+            worker.join(5000)
+        }
+    }
 
     @Before
     fun configureRadio() {
